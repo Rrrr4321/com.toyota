@@ -1,6 +1,6 @@
 {
   "name": "com.toyota",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Homey app: read-only MyToyota Europe car data (battery, range, charging, odometer, location, pre-heat) as a Homey device",
   "main": "app.js",
   "license": "MIT",
