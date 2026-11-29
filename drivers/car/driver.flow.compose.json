@@ -12,12 +12,12 @@
         { "name": "home_km", "type": "number", "title": { "en": "Distance from home km" }, "example": 0.1 },
         { "name": "at_home", "type": "boolean", "title": { "en": "At home" }, "example": true },
         { "name": "charging", "type": "boolean", "title": { "en": "Charging" }, "example": false },
-        { "name": "charging_status", "type": "string", "title": { "en": "Charging status" }, "example": "charging - 1 h 20 min to full" },
+        { "name": "charging_status", "type": "string", "title": { "en": "Charging status" }, "example": "charging – 1 h 20 min to full" },
         { "name": "cabin_c", "type": "number", "title": { "en": "Cabin temperature °C" }, "example": 19.5 },
         { "name": "preheat_target_c", "type": "number", "title": { "en": "Pre-heat target °C" }, "example": 21 },
         { "name": "preheat_running", "type": "boolean", "title": { "en": "Pre-heat running" }, "example": false },
         { "name": "heaters", "type": "string", "title": { "en": "Heaters on" }, "example": "driver seat, steering" },
-        { "name": "read_status", "type": "string", "title": { "en": "Last read" }, "example": "OK 21:45" },
+        { "name": "read_status", "type": "string", "title": { "en": "Last read" }, "example": "✓ 21:45" },
         { "name": "read_ok", "type": "boolean", "title": { "en": "Read succeeded" }, "example": true },
         { "name": "location_known", "type": "boolean", "title": { "en": "Position known" }, "example": true }
       ]

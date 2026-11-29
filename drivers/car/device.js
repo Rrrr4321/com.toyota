@@ -30,6 +30,8 @@
 //   wait and reads at most once per 5 min (a Flow may run it often); a refused login blocks the other cars with the
 //   same login; first reads spread over 60 s; no read while new settings are saved and a failure of a read with the
 //   old login is ignored; back-off never reads more often than the interval; login key computed before "busy".
+//   Same day (Rene: replace the courier app on its Homey): "Last read" as "✓ HH:MM" / "⚠️ HH:MM reason" and the en dash
+//   in the charging text, exactly as the courier app, so the flow it feeds shows the same texts.
 // ------------------------------------------------------------------------
 // User Config:
 // TOYOTA - target: this car via the MyToyota Europe cloud (READ ONLY)
@@ -220,7 +222,7 @@ class ToyotaCarDevice extends Homey.Device {
         out = { ok: true, at, batteryPct: r.batteryPct, rangeKm: r.rangeKm, chargingStatus: r.chargingStatus,
           remainingMin: r.remainingMin, carAt: r.carAt };
         Object.assign(out, this._carStats(r, this._get('good', null))); // odometer, km today, home, pre-heat
-        out.readStatus = 'OK ' + this._hhmm(Date.now());         // capability "Last read"
+        out.readStatus = '✓ ' + this._hhmm(Date.now());          // capability "Last read" (same style as the private courier app)
         out.extraErrors = r.extraErrors || [];                   // diagnosis (paths + codes only)
         await this._set('good', out);
         await this._set('fails', 0);
@@ -240,7 +242,7 @@ class ToyotaCarDevice extends Homey.Device {
       out = { ok: false, at, error: e.message, code: e.code || null };
       const why = this.homey.__('why.' + (['login', 'denied', 'net', 'http', 'data', 'auth'].includes(e.code) ? e.code : 'other')); // short reason
       const good = this._get('good', null);                      // last good read
-      const status = this.homey.__('read.failed_at', { time: this._hhmm(Date.now()), why }); // "Failed HH:MM - reason"
+      const status = '⚠️ ' + this._hhmm(Date.now()) + ' ' + why;  // "⚠️ HH:MM reason" (same style as the private courier app)
       this.setCapabilityValue('toyota_read_status', status).catch(() => {});
       if (good) this._fire(Object.assign({}, good, { readStatus: status }), false); // last known values stay
       if (this.driver.failTrigger) this.driver.failTrigger.trigger(this, { reason: why }).catch((x) => this.error('trigger', x.message));
@@ -356,7 +358,7 @@ class ToyotaCarDevice extends Homey.Device {
     if (!st) return '';
     if (m <= 0 || /^none$/i.test(st)) return st;
     const h = Math.floor(m / 60);                                // whole hours
-    return st + ' - ' + (h ? h + ' h ' : '') + (m % 60) + ' min to full';
+    return st + ' – ' + (h ? h + ' h ' : '') + (m % 60) + ' min to full';
   }
 
   // ------------------------------------------------------------------------
@@ -379,7 +381,7 @@ class ToyotaCarDevice extends Homey.Device {
       toyota_preheat_target: n(g.preheatTargetC, 1),             // °C
       toyota_heaters: g.preheatRunning ? (g.heaters || this.homey.__('read.none')) : null, // text while pre-heat runs
       toyota_car_reported: this._when(g.carAt),                  // "29 Nov 21:40"
-      toyota_read_status: String(g.readStatus || ''),            // "OK HH:MM"
+      toyota_read_status: String(g.readStatus || ''),            // "✓ HH:MM"
     };
     for (const cap of Object.keys(vals)) {
       if (!this.hasCapability(cap)) continue;
@@ -405,7 +407,7 @@ class ToyotaCarDevice extends Homey.Device {
         preheat_target_c: n(g.preheatTargetC, 1),                // °C
         preheat_running: g.preheatRunning === true,              // yes / no
         heaters: String(g.heaters || ''),                        // text
-        read_status: String(g.readStatus || ''),                 // OK HH:MM / Failed HH:MM - reason
+        read_status: String(g.readStatus || ''),                 // ✓ HH:MM / ⚠️ HH:MM reason
         read_ok: ok === true,                                    // this read succeeded
         location_known: Number.isFinite(g.homeKm) && g.homeKm !== null, // false = leave location fields alone
       };

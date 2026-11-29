@@ -155,8 +155,8 @@ async function makeDevice(homey, driver, paired) {
   check('2 read ok', () => assert.strictEqual(r2.ok, true));
   check('2 no password sent (pairing tokens)', () => assert.strictEqual(cloud.pwSends, pw2));
   check('2 capabilities', () => { assert.strictEqual(A.caps.measure_battery, 64); assert.strictEqual(A.caps.toyota_range, 280); assert.strictEqual(A.caps.toyota_odometer, 1000);
-    assert.strictEqual(A.caps.toyota_at_home, true); assert.strictEqual(A.caps.toyota_charging, true); assert.strictEqual(A.caps.toyota_charge_info, 'charging - 1 h 20 min to full');
-    assert.strictEqual(A.caps.toyota_preheat, false); assert.strictEqual(A.d.getCapabilityValue('toyota_heaters'), null); assert.ok(/^OK \d\d:\d\d$/.test(A.caps.toyota_read_status)); });
+    assert.strictEqual(A.caps.toyota_at_home, true); assert.strictEqual(A.caps.toyota_charging, true); assert.strictEqual(A.caps.toyota_charge_info, 'charging – 1 h 20 min to full');
+    assert.strictEqual(A.caps.toyota_preheat, false); assert.strictEqual(A.d.getCapabilityValue('toyota_heaters'), null); assert.ok(/^✓ \d\d:\d\d$/.test(A.caps.toyota_read_status)); });
   check('2 car reported in local time', () => assert.strictEqual(A.caps.toyota_car_reported, '28 Nov 21:00'));
   check('2 every capability set is declared on the driver', () => Object.keys(A.caps).forEach((k) => assert.ok(drv.capabilities.includes(k), k)));
   check('2 trigger tokens = app.json tokens', () => assert.deepStrictEqual(Object.keys(t2).sort(), tokenDefs.map((x) => x.name).sort()));
@@ -191,9 +191,9 @@ async function makeDevice(homey, driver, paired) {
   const r5 = await A.d.read('test');
   const t5 = homey.fired.car_read[homey.fired.car_read.length - 1];
   check('5 failed read', () => { assert.strictEqual(r5.ok, false); assert.strictEqual(r5.code, 'net'); });
-  check('5 last values + reason', () => { assert.ok(t5.read_status.startsWith('Failed') && t5.read_status.includes('no answer'), t5.read_status); assert.strictEqual(t5.battery, 64); assert.strictEqual(t5.read_ok, false); });
+  check('5 last values + reason', () => { assert.ok(t5.read_status.startsWith('⚠️') && t5.read_status.includes('no answer'), t5.read_status); assert.strictEqual(t5.battery, 64); assert.strictEqual(t5.read_ok, false); });
   check('5 read_failed fired', () => assert.strictEqual(homey.fired.read_failed[homey.fired.read_failed.length - 1].reason, 'no answer'));
-  check('5 capability shows the failure, battery kept', () => { assert.ok(A.caps.toyota_read_status.startsWith('Failed')); assert.strictEqual(A.caps.measure_battery, 64); });
+  check('5 capability shows the failure, battery kept', () => { assert.ok(A.caps.toyota_read_status.startsWith('⚠️')); assert.strictEqual(A.caps.measure_battery, 64); });
   check('5 fails 1, no warning yet', () => { assert.strictEqual(A.store.fails, 1); assert.strictEqual(A.warn.text, null); });
   cloud.net = false;
 

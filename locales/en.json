@@ -4,7 +4,6 @@
   },
   "read": {
     "busy": "A read is already running",
-    "failed_at": "Failed __time__ - __why__",
     "none": "none"
   },
   "why": {

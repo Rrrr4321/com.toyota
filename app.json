@@ -130,7 +130,7 @@
             "title": {
               "en": "Charging status"
             },
-            "example": "charging - 1 h 20 min to full"
+            "example": "charging – 1 h 20 min to full"
           },
           {
             "name": "cabin_c",
@@ -170,7 +170,7 @@
             "title": {
               "en": "Last read"
             },
-            "example": "OK 21:45"
+            "example": "✓ 21:45"
           },
           {
             "name": "read_ok",
