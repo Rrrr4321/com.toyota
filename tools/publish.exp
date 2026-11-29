@@ -1,0 +1,13 @@
+# publish.exp - uploads this app to Athom (homey app publish) answering only: guidelines = y, version bump = n.
+# Bump the version yourself first and commit (an unknown question stops it after 60 s). Run: expect tools/publish.exp
+set timeout 60
+log_user 1
+spawn homey app publish
+set g 0
+set v 0
+expect {
+  -re {App Store guidelines \(y/N\)} { if {$g == 0} { set g 1; send "y\r" }; exp_continue }
+  -re {version number.*\(Y/n\)} { if {$v == 0} { set v 1; send "n\r" }; exp_continue }
+  eof { exit 0 }
+  timeout { puts "\n>>> WAITING ON AN UNKNOWN QUESTION - stopped"; exit 4 }
+}
