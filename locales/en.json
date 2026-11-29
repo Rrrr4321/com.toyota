@@ -19,6 +19,7 @@
   "warn": {
     "login": "MyToyota refused the login. Reading is paused so your account is not locked. Check the e-mail and password in the device settings.",
     "denied": "MyToyota accepted the login but refused the car data. Check in the MyToyota phone app that the car's connected services are active. Next try in 12 hours.",
-    "backoff": "The Toyota cloud could not be read several times in a row (__why__). Trying again every hour."
+    "backoff": "The Toyota cloud could not be read several times in a row (__why__). Trying again every hour.",
+    "slow": "The Toyota cloud asked the app to slow down. The lock check now runs every hour for the next hour; the normal reads continue."
   }
 }

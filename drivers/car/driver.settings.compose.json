@@ -1,52 +1,94 @@
 [
   {
     "type": "group",
-    "label": { "en": "MyToyota account" },
+    "label": {
+      "en": "MyToyota account"
+    },
     "children": [
       {
         "id": "username",
         "type": "text",
-        "label": { "en": "E-mail address" },
+        "label": {
+          "en": "E-mail address"
+        },
         "value": "",
-        "hint": { "en": "The e-mail address you use in the MyToyota phone app." }
+        "hint": {
+          "en": "The e-mail address you use in the MyToyota phone app."
+        }
       },
       {
         "id": "password",
         "type": "password",
-        "label": { "en": "Password" },
+        "label": {
+          "en": "Password"
+        },
         "value": "",
-        "hint": { "en": "After a refused login the app stops reading until you change the e-mail or password here, so Toyota does not lock your account." }
+        "hint": {
+          "en": "After a refused login the app stops reading until you change the e-mail or password here, so Toyota does not lock your account."
+        }
       }
     ]
   },
   {
     "type": "group",
-    "label": { "en": "Reading" },
+    "label": {
+      "en": "Reading"
+    },
     "children": [
       {
         "id": "interval",
         "type": "number",
-        "label": { "en": "Read every" },
+        "label": {
+          "en": "Read every"
+        },
         "value": 15,
         "min": 15,
         "max": 240,
-        "units": { "en": "min" },
-        "hint": { "en": "How often the app asks the Toyota cloud for the car's last report. The car itself is never woken up." }
+        "units": {
+          "en": "min"
+        },
+        "hint": {
+          "en": "How often the app asks the Toyota cloud for the car's last report. The car itself is never woken up."
+        }
+      },
+      {
+        "id": "lock_interval",
+        "type": "number",
+        "label": {
+          "en": "Lock check every"
+        },
+        "value": 1,
+        "min": 1,
+        "max": 15,
+        "units": {
+          "en": "min"
+        },
+        "hint": {
+          "en": "How often the app checks only the locks, doors and windows, between the full reads. This is a small read of the car's last report; the car is never woken up. Changes still show only after the car has reported them."
+        }
       },
       {
         "id": "home_radius",
         "type": "number",
-        "label": { "en": "At home within" },
+        "label": {
+          "en": "At home within"
+        },
         "value": 150,
         "min": 25,
         "max": 2000,
-        "units": { "en": "m" },
-        "hint": { "en": "The car counts as at home when its last parked position is within this distance of your Homey's location." }
+        "units": {
+          "en": "m"
+        },
+        "hint": {
+          "en": "The car counts as at home when its last parked position is within this distance of your Homey's location."
+        }
       },
       {
         "id": "vin",
         "type": "label",
-        "label": { "en": "VIN" },
+        "label": {
+          "en": "VIN"
+        },
         "value": ""
       }
     ]

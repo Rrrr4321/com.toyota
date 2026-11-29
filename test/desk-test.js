@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - test/desk-test.js - desk test with a fake Homey + fake Toyota cloud - v1.1.0 - 2026-11-29 15:00
+// Toyota (com.toyota) - test/desk-test.js - desk test with a fake Homey + fake Toyota cloud - v1.1.1 - 2026-11-29 16:45
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: drivers/car (driver.js + device.js) + lib/toyota.js on the desk (no network, no Homey).
@@ -13,6 +13,8 @@
 //   private courier app's desk test v1.0 (28 Nov 2026).
 // - v1.1.0 (29 Nov 2026 15:00, job "Toyota app 1.1"): fake /v1/vehicle/status + section 13 (locked / open,
 //   car without vehicle status = no call, answer without doors = lock unknown).
+// - v1.1.1 (29 Nov 2026 16:45, Rene L1): section 14 fast lock check (due / not due, token renewal without password,
+//   no token = no call, 429 slows + warns, car without doors, login block, setting 5 min).
 // ------------------------------------------------------------------------
 // User Config:
 const HOME = { lat: 52.0, lon: 5.0 };     // fake Homey location (target: fake geolocation)
@@ -44,7 +46,7 @@ const EN = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'locales', 'en.
 // ---- fake Toyota cloud -------------------------------------------------
 const cloud = { pass: 'pw1', odo: 1000, lat: HOME.lat, lon: HOME.lon, dataStatus: 200, net: false, charging: 'charging', climate: 'stopped', calls: [], pwSends: 0,
   status: { doors: { driver: { lockStatus: { status: 'locked' }, openStatus: { status: 'close' } }, passenger: { lockStatus: { status: 'locked' } }, hood: { openStatus: { status: 'close' } } },
-    windows: { driver: { status: 'close' } }, lastUpdateTimestamp: '2026-11-28T20:00:00Z' }, noStatusCar: false }; // v1.1 fake vehicle status
+    windows: { driver: { status: 'close' } }, lastUpdateTimestamp: '2026-11-28T20:00:00Z' }, noStatusCar: false, statusHttp: 200 }; // v1.1 fake vehicle status (+ v1.1.1 HTTP code)
 // jwt - an id_token with a uuid claim
 function jwt() { return 'x.' + Buffer.from(JSON.stringify({ uuid: 'U1' })).toString('base64') + '.y'; }
 // request - same shape as lib httpsRequest
@@ -75,7 +77,7 @@ async function request(o) {
   if (u.pathname === '/v1/location') return { status: 200, headers: {}, text: JSON.stringify({ payload: { vehicleLocation: { latitude: cloud.lat, longitude: cloud.lon, locationAcquisitionDatetime: '2026-11-28T20:00:00Z' } } }) };
   if (u.pathname === '/v1/vehicle/climate-status') return { status: 200, headers: {}, text: JSON.stringify({ payload: { status: cloud.climate,
     currentTemperature: { value: 12, unit: 'C' }, targetTemperature: { value: 21, unit: 'C' }, seatOptions: { driverSeat: 'HIGH' } } }) };
-  if (u.pathname === '/v1/vehicle/status') return { status: 200, headers: {}, text: JSON.stringify({ payload: cloud.status }) }; // v1.1
+  if (u.pathname === '/v1/vehicle/status') return { status: cloud.statusHttp, headers: {}, text: JSON.stringify({ payload: cloud.status }) }; // v1.1
   throw new Error('unexpected path ' + u.pathname);
 }
 
@@ -346,6 +348,49 @@ async function makeDevice(homey, driver, paired) {
   cloud.noStatusCar = false;
   check('13f intro page exists and comes first', () => { assert.strictEqual(drv.pair[0].id, 'intro'); assert.strictEqual(drv.pair[0].navigation.next, 'login_credentials');
     assert.ok(fs.existsSync(path.join(__dirname, '..', 'drivers', 'car', 'pair', 'intro.html'))); });
+
+  // 14 - v1.1.1 fast lock check between full reads
+  cloud.status = { doors: { driver: { lockStatus: { status: 'locked' } } } };
+  const Z = await makeDevice(homey, driver, { data: { id: 'VIN1' }, settings: { username: 'z@example.com', password: 'pw1', vin: 'VIN1' } });
+  await Z.d.read('test');                                    // full read: tokens + doors (locked)
+  const zc = () => cloud.calls.length;                       // calls so far
+  const zStatus = () => cloud.calls.filter((c) => c === 'GET /v1/vehicle/status').length;
+  cloud.status = { doors: { driver: { lockStatus: { status: 'unlocked' } } }, windows: { passenger: { status: 'open' } } };
+  let c14 = zc(); Z.d.maybeRead('timer'); await tick(10);
+  check('14a not due within 1 min: no call', () => assert.strictEqual(zc(), c14));
+  Z.store.quickAt = Date.now() - 61000; const s14 = zStatus(); c14 = zc();
+  Z.d.maybeRead('timer'); await tick(20);
+  check('14b due: ONE status GET only, Locked / Open updated', () => { assert.strictEqual(zc() - c14, 1); assert.strictEqual(zStatus() - s14, 1);
+    assert.strictEqual(Z.caps.toyota_locked, false); assert.strictEqual(Z.caps.toyota_open, 'passenger window'); assert.strictEqual(Z.store.good.locked, false); });
+  Z.store.quickAt = Date.now() - 61000; Z.store.tokens.expMs = Date.now() - 1000; const p14 = cloud.pwSends;
+  Z.d.maybeRead('timer'); await tick(20);
+  check('14c old token: renewed with the refresh token, no password', () => { assert.strictEqual(cloud.pwSends, p14); assert.ok(Z.store.tokens.expMs > Date.now()); });
+  Z.store.quickAt = Date.now() - 61000; const t14 = Z.store.tokens; Z.store.tokens = { accessToken: 'A', uuid: 'U1', expMs: 0 }; c14 = zc();
+  Z.d.maybeRead('timer'); await tick(20);
+  check('14d no refresh token: no call at all', () => assert.strictEqual(zc(), c14));
+  Z.store.tokens = t14;
+  cloud.statusHttp = 429; Z.store.quickAt = Date.now() - 61000;
+  Z.d.maybeRead('timer'); await tick(20);
+  check('14e HTTP 429: slowed + warning', () => { assert.ok(Z.store.slowUntil > Date.now() + 59 * 60000); assert.strictEqual(Z.warn.text, EN.warn.slow); });
+  cloud.statusHttp = 200; Z.store.quickAt = Date.now() - 2 * 60000; c14 = zc();
+  Z.d.maybeRead('timer'); await tick(20);
+  check('14e slowed: no call after 2 min', () => assert.strictEqual(zc(), c14));
+  Z.store.slowUntil = 0; Z.store.quickAt = Date.now() - 61000;
+  Z.d.maybeRead('timer'); await tick(20);
+  check('14e after the slow hour: check runs, warning cleared', () => { assert.strictEqual(Z.warn.text, null); assert.strictEqual(Z.store.slowWarned, false); });
+  Z.store.noDoors = true; Z.store.quickAt = Date.now() - 61000; c14 = zc();
+  Z.d.maybeRead('timer'); await tick(20);
+  check('14f car without door status: no call', () => assert.strictEqual(zc(), c14));
+  Z.store.noDoors = false; Z.store.block = Z.d._loginKey(); Z.store.quickAt = Date.now() - 61000; c14 = zc();
+  Z.d.maybeRead('timer'); await tick(20);
+  check('14g login blocked: no call', () => assert.strictEqual(zc(), c14));
+  Z.store.block = null; Z.settings.lock_interval = 5; Z.store.quickAt = Date.now() - 2 * 60000; c14 = zc();
+  Z.d.maybeRead('timer'); await tick(20);
+  check('14h setting 5 min: no call after 2 min', () => assert.strictEqual(zc(), c14));
+  Z.store.fails = 3; Z.settings.lock_interval = 1; Z.store.quickAt = Date.now() - 61000; c14 = zc();
+  Z.d.maybeRead('timer'); await tick(20);
+  check('14i back-off after failures: no lock check', () => assert.strictEqual(zc(), c14));
+  check('14j only allowed GET data paths', () => cloud.calls.filter((c) => c.startsWith('GET /v')).forEach((c) => assert.ok(DATA_PATHS.includes(c.slice(4)), c)));
 
   console.log('passed', passed, 'failed', failed);
   process.exit(failed ? 1 : 0);

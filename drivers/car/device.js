@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - drivers/car/device.js - one car, READ ONLY - v1.1.0 - 2026-11-29 15:00
+// Toyota (com.toyota) - drivers/car/device.js - one car, READ ONLY - v1.1.1 - 2026-11-29 16:45
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: one Toyota (by VIN) through the MyToyota Europe cloud (lib/toyota.js, read only, never wakes the car).
@@ -9,6 +9,10 @@
 // - v1.1: "Locked" (yes / no) and "Open" (which doors / windows are open, "all closed") from the car's last status
 //   report (cached, no wake). Cars that do not report it keep both empty. Older devices get the two capabilities
 //   added at start.
+// - v1.1.1 fast lock check: between the normal reads, every "Lock check every" minutes (setting 1-15, default 1) ONE
+//   small cached read of the doors only (lib readDoors: no wake, never a password login). Skipped while a login is
+//   blocked, during a 12 h wait or back-off, while a read runs, and for a car without door status. Toyota answering
+//   "too many requests" = lock check slowed to every 60 min + device warning, back to normal after 60 min.
 // - Device trigger "Car data was read" after every read; on a failed read it brings the last known values with
 //   the reason in "Last read", plus trigger "Reading the car failed". Before the first good read a failure fires
 //   only "Reading the car failed" (never 0 % to a flow).
@@ -19,9 +23,10 @@
 // - km today = odometer now minus the first odometer read of the local day.
 // ------------------------------------------------------------------------
 // Arguments:
-// - Device settings: username (e-mail), password, interval (min), home_radius (m), vin (label, set at pairing).
+// - Device settings: username (e-mail), password, interval (min), lock_interval (min, v1.1.1), home_radius (m),
+//   vin (label, set at pairing).
 // - Device data: { id: VIN }. Device store (internal): pairTokens (from pairing, used once), tokens, tokensKey,
-//   salt, block, deniedUntil, fails, triedAt, last, good, day.
+//   salt, block, deniedUntil, fails, triedAt, last, good, day; v1.1.1: quickAt, slowUntil, slowWarned, noDoors.
 // - manualRead() - flow action "Read the car now": clears a login block / 12 h wait, reads once, returns the result.
 // ------------------------------------------------------------------------
 // Version Review:
@@ -38,6 +43,9 @@
 // - v1.1.0 (29 Nov 2026 15:00, job "Toyota app 1.1", Rene V1): + capabilities toyota_locked / toyota_open and
 //   trigger tokens locked / lock_known / open (lock_known false = the car sent no lock state: a flow must not read
 //   locked=false as "unlocked"). Devices paired with 1.0.x get the two capabilities added in onInit.
+// - v1.1.1 (29 Nov 2026 16:45, job "Toyota app 1.1", Rene L1: "up to 15 min late is unacceptable"): fast lock check
+//   (_maybeQuick / quickRead) every lock_interval minutes; only Locked / Open change, no "Car data was read" trigger
+//   (the capability cards "The car was locked / unlocked" and "Open doors / windows changed" fire by themselves).
 // ------------------------------------------------------------------------
 // User Config:
 // TOYOTA - target: this car via the MyToyota Europe cloud (READ ONLY)
@@ -50,6 +58,9 @@ const TOYOTA = {
   backoffAfter: 3,            // that many failures in a row (not login) ...
   backoffMs: 60 * 60000,      // ... -> wait 1 h before the next try
   deniedMs: 12 * 3600000,     // data refused right after a fresh login (account / service) -> wait 12 h
+  lockMinDefault: 1,          // v1.1.1: fast lock check every 1 min unless the setting says otherwise (1-15)
+  lockSlowMs: 60 * 60000,     // v1.1.1: Toyota said "too many requests" -> lock check at most every 60 min, for 60 min
+  tickSlackMs: 5000,          // v1.1.1: a tick a few seconds early still counts as due (timer drift)
 };
 // NEW_CAPS - target: capabilities added after 1.0 - added to older devices at start (v1.1)
 const NEW_CAPS = ['toyota_locked', 'toyota_open'];
@@ -182,9 +193,12 @@ class ToyotaCarDevice extends Homey.Device {
       const every = this._intervalMin() * 60000;                 // ms between reads (setting)
       const wait = fails >= TOYOTA.backoffAfter ? Math.max(TOYOTA.backoffMs, every) : every; // review: back-off never reads more often
       const since = Date.now() - Number(this._get('triedAt', 0)); // ms since the last try
-      if (since >= 0 && since < wait) return;                    // clock went back (negative) = due
       const until = Math.min(Number(this._get('deniedUntil', 0)), Date.now() + TOYOTA.deniedMs); // capped at 12 h from now
-      if (Date.now() < until) return;                            // account / service refused - wait
+      if (Date.now() < until) return;                            // account / service refused - wait (no lock check either)
+      if (since >= 0 && since < wait) {                          // clock went back (negative) = due
+        if (fails < TOYOTA.backoffAfter) this._maybeQuick();     // v1.1.1: between full reads, the fast lock check
+        return;
+      }
       this.read(source).catch(() => {});                         // result stored; errors already logged
     } catch (e) {
       this.error('Toyota read not started:', e.message);
@@ -235,6 +249,8 @@ class ToyotaCarDevice extends Homey.Device {
         Object.assign(out, this._carStats(r, this._get('good', null))); // odometer, km today, home, pre-heat
         out.readStatus = '✓ ' + this._hhmm(Date.now());          // capability "Last read" (same style as the private courier app)
         out.extraErrors = r.extraErrors || [];                   // diagnosis (paths + codes only)
+        if (r.doorsSupported === true || r.doorsSupported === false) await this._set('noDoors', !r.doorsSupported); // v1.1.1
+        await this._set('quickAt', Date.now());                  // v1.1.1: this read also read the doors
         await this._set('good', out);
         await this._set('fails', 0);
         await this._set('block', null);
@@ -279,6 +295,79 @@ class ToyotaCarDevice extends Homey.Device {
     }
     await this._set('last', out);
     return out;
+  }
+
+  // ------------------------------------------------------------------------
+  // _lockMin - v1.1.1: fast lock check interval in minutes from the setting (1-15, default TOYOTA.lockMinDefault)
+  // ------------------------------------------------------------------------
+  _lockMin() {
+    const m = Number(this.getSetting('lock_interval'));          // setting "Lock check every"
+    return Number.isFinite(m) && m >= 1 && m <= 15 ? m : TOYOTA.lockMinDefault;
+  }
+
+  // ------------------------------------------------------------------------
+  // _maybeQuick - v1.1.1: start the fast lock check when due. Called by maybeRead only after its own checks passed
+  // (login typed, no login block, no 12 h wait, no back-off, no read running). Never throws.
+  // ------------------------------------------------------------------------
+  _maybeQuick() {
+    try {
+      if (this.busy || this.settingsChanging) return;
+      if (this._get('noDoors', false)) return;                   // car without door status
+      if (this._get('tokensKey', null) !== this._loginKey()) return; // tokens of another login: wait for a full read
+      const slow = Date.now() < Number(this._get('slowUntil', 0)); // Toyota said "too many requests" recently
+      const every = slow ? TOYOTA.lockSlowMs : this._lockMin() * 60000; // ms between lock checks
+      const since = Date.now() - Number(this._get('quickAt', 0)); // ms since the last door read
+      if (since >= 0 && since < every - TOYOTA.tickSlackMs) return;
+      this.quickRead().catch(() => {});                          // errors already logged
+    } catch (e) {
+      this.error('Toyota lock check not started:', e.message);
+    }
+  }
+
+  // ------------------------------------------------------------------------
+  // quickRead - v1.1.1: ONE cached door read (lib readDoors). Updates Locked / Open and the stored last good values.
+  // Failures only log (the full read keeps its own failure rules); HTTP 429 slows the lock check. Never throws.
+  // ------------------------------------------------------------------------
+  async quickRead() {
+    if (this.busy) return;
+    const key = this._loginKey();                                // login these tokens belong to
+    this.busy = true;                                            // shared with read(): never two token users at once
+    try {
+      await this._set('quickAt', Date.now());
+      const client = createToyota({ username: String(this.getSetting('username') || '').trim(),
+        password: String(this.getSetting('password') || ''), vin: this.getData().id,
+        tokens: this._get('tokens', null), request: this.request }); // request = desk-test fake
+      try {
+        const r = await client.readDoors();                      // 1 GET (+ token renewal), never a login
+        if (r.doors) {
+          const good = this._get('good', null);                  // last good full read
+          if (good) {
+            if (r.doors.locked === true || r.doors.locked === false) good.locked = r.doors.locked;
+            good.openText = (r.doors.open || []).length ? r.doors.open.join(', ') : this.homey.__('read.closed');
+            await this._set('good', good);
+            if (r.doors.locked === true || r.doors.locked === false) await this.setCapabilityValue('toyota_locked', r.doors.locked).catch((e) => this.error('capability toyota_locked', e.message));
+            await this.setCapabilityValue('toyota_open', good.openText).catch((e) => this.error('capability toyota_open', e.message));
+          }
+        }
+        if (this._get('slowWarned', false)) {                    // our own "too many requests" warning: clear it
+          await this._set('slowWarned', false);
+          this.unsetWarning().catch(() => {});
+        }
+      } finally {
+        if (this._get('tokensKey', null) === key) await this._set('tokens', client.tokens()); // renewed tokens kept
+      }
+    } catch (e) {
+      if (e.code === 'rate') {
+        await this._set('slowUntil', Date.now() + TOYOTA.lockSlowMs);
+        await this._set('slowWarned', true);
+        this.setWarning(this.homey.__('warn.slow')).catch(() => {});
+        this.error('Toyota lock check: too many requests - every 60 min for the next hour');
+      } else {
+        this.log('Toyota lock check skipped/failed (' + (e.code || '?') + '):', e.message);
+      }
+    } finally {
+      this.busy = false;
+    }
   }
 
   // ------------------------------------------------------------------------

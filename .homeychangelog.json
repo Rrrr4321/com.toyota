@@ -1,4 +1,7 @@
 {
+  "1.1.1": {
+    "en": "Door lock status, open doors / windows and their flow cards, with a fast lock check every minute (setting). Read from the car's last report - the car is never woken up. New intro page before the login."
+  },
   "1.1.0": {
     "en": "New: door lock status (Locked yes / no) and which doors or windows are open, with flow cards - read from the car's last report, the car is never woken up. New intro page before the login."
   },
