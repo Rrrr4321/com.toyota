@@ -1,7 +1,10 @@
 {
   "type": "string",
-  "title": { "en": "Charging status" },
+  "title": {
+    "en": "Charging status"
+  },
   "getable": true,
   "setable": false,
-  "uiComponent": "sensor"
+  "uiComponent": "sensor",
+  "icon": "/assets/capabilities/charge_info.svg"
 }

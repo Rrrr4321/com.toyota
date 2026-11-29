@@ -1,7 +1,10 @@
 {
   "type": "string",
-  "title": { "en": "Heaters on" },
+  "title": {
+    "en": "Heaters on"
+  },
   "getable": true,
   "setable": false,
-  "uiComponent": "sensor"
+  "uiComponent": "sensor",
+  "icon": "/assets/capabilities/heaters.svg"
 }

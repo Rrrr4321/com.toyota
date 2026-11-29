@@ -587,7 +587,8 @@
       },
       "insightsTitleFalse": {
         "en": "Left home"
-      }
+      },
+      "icon": "/assets/capabilities/at_home.svg"
     },
     "toyota_cabin_temperature": {
       "type": "number",
@@ -601,7 +602,8 @@
       "getable": true,
       "setable": false,
       "uiComponent": "sensor",
-      "insights": true
+      "insights": true,
+      "icon": "/assets/capabilities/cabin_temperature.svg"
     },
     "toyota_car_reported": {
       "type": "string",
@@ -610,7 +612,8 @@
       },
       "getable": true,
       "setable": false,
-      "uiComponent": "sensor"
+      "uiComponent": "sensor",
+      "icon": "/assets/capabilities/car_reported.svg"
     },
     "toyota_charge_info": {
       "type": "string",
@@ -619,7 +622,8 @@
       },
       "getable": true,
       "setable": false,
-      "uiComponent": "sensor"
+      "uiComponent": "sensor",
+      "icon": "/assets/capabilities/charge_info.svg"
     },
     "toyota_charging": {
       "type": "boolean",
@@ -635,7 +639,8 @@
       },
       "insightsTitleFalse": {
         "en": "Charging stopped"
-      }
+      },
+      "icon": "/assets/capabilities/charging.svg"
     },
     "toyota_heaters": {
       "type": "string",
@@ -644,7 +649,8 @@
       },
       "getable": true,
       "setable": false,
-      "uiComponent": "sensor"
+      "uiComponent": "sensor",
+      "icon": "/assets/capabilities/heaters.svg"
     },
     "toyota_home_distance": {
       "type": "number",
@@ -658,7 +664,8 @@
       "getable": true,
       "setable": false,
       "uiComponent": "sensor",
-      "insights": true
+      "insights": true,
+      "icon": "/assets/capabilities/home_distance.svg"
     },
     "toyota_km_today": {
       "type": "number",
@@ -672,7 +679,8 @@
       "getable": true,
       "setable": false,
       "uiComponent": "sensor",
-      "insights": true
+      "insights": true,
+      "icon": "/assets/capabilities/km_today.svg"
     },
     "toyota_odometer": {
       "type": "number",
@@ -686,7 +694,8 @@
       "getable": true,
       "setable": false,
       "uiComponent": "sensor",
-      "insights": true
+      "insights": true,
+      "icon": "/assets/capabilities/odometer.svg"
     },
     "toyota_preheat": {
       "type": "boolean",
@@ -702,7 +711,8 @@
       },
       "insightsTitleFalse": {
         "en": "Pre-heat stopped"
-      }
+      },
+      "icon": "/assets/capabilities/preheat.svg"
     },
     "toyota_preheat_target": {
       "type": "number",
@@ -716,7 +726,8 @@
       "getable": true,
       "setable": false,
       "uiComponent": "sensor",
-      "insights": true
+      "insights": true,
+      "icon": "/assets/capabilities/preheat_target.svg"
     },
     "toyota_range": {
       "type": "number",
@@ -730,7 +741,8 @@
       "getable": true,
       "setable": false,
       "uiComponent": "sensor",
-      "insights": true
+      "insights": true,
+      "icon": "/assets/capabilities/range.svg"
     },
     "toyota_read_status": {
       "type": "string",
@@ -739,7 +751,8 @@
       },
       "getable": true,
       "setable": false,
-      "uiComponent": "sensor"
+      "uiComponent": "sensor",
+      "icon": "/assets/capabilities/read_status.svg"
     }
   }
 }

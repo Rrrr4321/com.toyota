@@ -1,7 +1,10 @@
 {
   "type": "string",
-  "title": { "en": "Last read" },
+  "title": {
+    "en": "Last read"
+  },
   "getable": true,
   "setable": false,
-  "uiComponent": "sensor"
+  "uiComponent": "sensor",
+  "icon": "/assets/capabilities/read_status.svg"
 }

@@ -1,10 +1,17 @@
 {
   "type": "boolean",
-  "title": { "en": "Pre-heat" },
+  "title": {
+    "en": "Pre-heat"
+  },
   "getable": true,
   "setable": false,
   "uiComponent": "sensor",
   "insights": true,
-  "insightsTitleTrue": { "en": "Pre-heat started" },
-  "insightsTitleFalse": { "en": "Pre-heat stopped" }
+  "insightsTitleTrue": {
+    "en": "Pre-heat started"
+  },
+  "insightsTitleFalse": {
+    "en": "Pre-heat stopped"
+  },
+  "icon": "/assets/capabilities/preheat.svg"
 }

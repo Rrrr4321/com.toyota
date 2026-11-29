@@ -1,10 +1,15 @@
 {
   "type": "number",
-  "title": { "en": "Pre-heat target" },
-  "units": { "en": "°C" },
+  "title": {
+    "en": "Pre-heat target"
+  },
+  "units": {
+    "en": "°C"
+  },
   "decimals": 1,
   "getable": true,
   "setable": false,
   "uiComponent": "sensor",
-  "insights": true
+  "insights": true,
+  "icon": "/assets/capabilities/preheat_target.svg"
 }

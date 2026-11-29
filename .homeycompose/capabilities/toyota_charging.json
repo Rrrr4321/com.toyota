@@ -1,10 +1,17 @@
 {
   "type": "boolean",
-  "title": { "en": "Charging" },
+  "title": {
+    "en": "Charging"
+  },
   "getable": true,
   "setable": false,
   "uiComponent": "sensor",
   "insights": true,
-  "insightsTitleTrue": { "en": "Charging started" },
-  "insightsTitleFalse": { "en": "Charging stopped" }
+  "insightsTitleTrue": {
+    "en": "Charging started"
+  },
+  "insightsTitleFalse": {
+    "en": "Charging stopped"
+  },
+  "icon": "/assets/capabilities/charging.svg"
 }
