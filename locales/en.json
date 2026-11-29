@@ -28,6 +28,9 @@
     "temp": "Choose a temperature between __min__ and __max__ °C.",
     "gap": "Pre-heat was started less than 10 minutes ago.",
     "daily": "Pre-heat was already started __max__ times today (device setting).",
-    "battery": "The battery is at __pct__ % (below __min__ %) and the car is not charging - pre-heat not started."
+    "battery": "The battery is at __pct__ % (below __min__ %) and the car is not charging - pre-heat not started.",
+    "notrunning": "Pre-heat is not running - nothing to stop.",
+    "stopdaily": "Pre-heat was already stopped __max__ times today.",
+    "stale": "No recent read of the car - pre-heat not started. Try again after the next read."
   }
 }

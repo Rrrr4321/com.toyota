@@ -32,7 +32,7 @@
 //   vin (label, set at pairing); v1.2: preheat_daily_max (starts per local day), preheat_min_battery (%).
 // - Device data: { id: VIN }. Device store (internal): pairTokens (from pairing, used once), tokens, tokensKey,
 //   salt, block, deniedUntil, fails, triedAt, last, good, day; v1.1.1: quickAt, slowUntil, slowWarned, noDoors;
-//   v1.2: phDay { day, starts }, phStartAt, phStopAt (pre-heat guards).
+//   v1.2: phDay { day, starts }, phStopDay { day, stops }, phStartAt, phStopAt (pre-heat guards).
 // - manualRead() - flow action "Read the car now": clears a login block / 12 h wait, reads once, returns the result.
 // - preheatCommand(cmd, { tempC, minutes }) - v1.2 flow actions: cmd 'start' / 'stop'; throws Error(reason) when refused.
 // ------------------------------------------------------------------------
@@ -56,6 +56,10 @@
 // - v1.2.0 (29 Nov 2026 17:15, job "Toyota app 1.2", Rene: pre-heat was decided, a forum user asked for it):
 //   preheatCommand + guards (PREHEAT), quickRead also takes the pre-heat state (r.climate) and sets the capabilities
 //   through _show (same rules as a full read); a command clears quickAt so the next tick checks within a minute.
+//   Review (second agent, same day): quick check keeps "Last read" (a failed full read stays visible); stop only
+//   while pre-heat runs or within 45 min of a start, max PREHEAT.stopDaily per day; a command waits up to 20 s for a
+//   running read; start needs a good read younger than 2 x the read interval; car without door status still gets
+//   the 1-minute pre-heat check.
 // ------------------------------------------------------------------------
 // User Config:
 // TOYOTA - target: this car via the MyToyota Europe cloud (READ ONLY)
@@ -78,6 +82,9 @@ const PREHEAT = {
   stopGapMs: 30000,           // at most one stop per 30 s
   dailyDefault: 4,            // starts per local day unless the setting says otherwise (1-10)
   minBatteryDefault: 20,      // no start below this battery % unless charging (setting 0-50)
+  stopDaily: 10,              // review: at most this many stops per local day
+  stopAfterStartMs: 45 * 60000, // review: a stop is allowed this long after our own start even if not seen running yet
+  busyWaitMs: 20000,          // review: a command waits this long for a running read before refusing
   tempMin: 16, tempMax: 30,   // accepted target °C (Toyota's own range is about 16-30)
 };
 // NEW_CAPS - target: capabilities added after 1.0 - added to older devices at start (v1.1)
@@ -330,7 +337,6 @@ class ToyotaCarDevice extends Homey.Device {
   _maybeQuick() {
     try {
       if (this.busy || this.settingsChanging) return;
-      if (this._get('noDoors', false)) return;                   // car without door status
       if (this._get('tokensKey', null) !== this._loginKey()) return; // tokens of another login: wait for a full read
       const slow = Date.now() < Number(this._get('slowUntil', 0)); // Toyota said "too many requests" recently
       const every = slow ? TOYOTA.lockSlowMs : this._lockMin() * 60000; // ms between lock checks
@@ -356,7 +362,7 @@ class ToyotaCarDevice extends Homey.Device {
         password: String(this.getSetting('password') || ''), vin: this.getData().id,
         tokens: this._get('tokens', null), request: this.request }); // request = desk-test fake
       try {
-        const r = await client.readDoors();                      // 2 GETs (+ token renewal), never a login
+        const r = await client.readDoors({ doors: !this._get('noDoors', false) }); // 1-2 GETs (+ renewal), never a login
         const good = this._get('good', null);                    // last good full read
         if (good && (r.doors || r.climate)) {
           if (r.doors) {
@@ -371,7 +377,7 @@ class ToyotaCarDevice extends Homey.Device {
             good.heaters = r.climate.running ? (r.climate.heaters || []).join(', ') : '';
           }
           await this._set('good', good);
-          await this._show(good);                                // v1.2: all capabilities from the updated values
+          await this._show(Object.assign({}, good, { readStatus: this.getCapabilityValue('toyota_read_status') || good.readStatus })); // review: keep "Last read" as it is
         }
         if (this._get('slowWarned', false)) {                    // our own "too many requests" warning: clear it
           await this._set('slowWarned', false);
@@ -416,6 +422,13 @@ class ToyotaCarDevice extends Homey.Device {
     if (stop) {
       const since = now - Number(this._get('phStopAt', 0));      // ms since the last stop
       if (since >= 0 && since < PREHEAT.stopGapMs) throw new Error(this.homey.__('ph.wait'));
+      const g = this._get('good', null);                         // review: last known pre-heat state
+      const sinceStart = now - Number(this._get('phStartAt', 0)); // ms since our own last start
+      const recentStart = sinceStart >= 0 && sinceStart < PREHEAT.stopAfterStartMs;
+      if (!(g && g.preheatRunning === true) && !recentStart) throw new Error(this.homey.__('ph.notrunning'));
+      const sd = this._get('phStopDay', null);                   // { day, stops }
+      const today = this._day(now);                              // local date
+      if (sd && sd.day === today && Number(sd.stops) >= PREHEAT.stopDaily) throw new Error(this.homey.__('ph.stopdaily', { max: PREHEAT.stopDaily }));
     } else {
       const t = Number(opts && opts.tempC);                      // chosen °C
       if (!Number.isFinite(t) || t < PREHEAT.tempMin || t > PREHEAT.tempMax) throw new Error(this.homey.__('ph.temp', { min: PREHEAT.tempMin, max: PREHEAT.tempMax }));
@@ -427,17 +440,26 @@ class ToyotaCarDevice extends Homey.Device {
       const max = this._phNum('preheat_daily_max', 1, 10, PREHEAT.dailyDefault); // setting
       if (starts >= max) throw new Error(this.homey.__('ph.daily', { max }));
       const g = this._get('good', null);                         // last good read (battery, charging)
+      const age = g ? now - Date.parse(g.at) : NaN;              // review: ms since that read
+      if (!g || !Number.isFinite(age) || age > 2 * this._intervalMin() * 60000) throw new Error(this.homey.__('ph.stale'));
       const minPct = this._phNum('preheat_min_battery', 0, 50, PREHEAT.minBatteryDefault); // setting
       const pct = g ? Number(g.batteryPct) : NaN;                // last known battery %
       if (Number.isFinite(pct) && pct < minPct && !this._isCharging(g.chargingStatus)) throw new Error(this.homey.__('ph.battery', { pct: Math.round(pct), min: minPct }));
     }
+    const waitUntil = Date.now() + PREHEAT.busyWaitMs;           // review: wait for a running read
+    while (this.busy && Date.now() < waitUntil) await new Promise((res) => this.homey.setTimeout(res, 500));
     if (this.busy) throw new Error(this.homey.__('read.busy'));
     const key = this._loginKey();                                // login the tokens belong to
     if (this._get('tokensKey', null) !== key) throw new Error(this.homey.__('ph.nologin'));
     this.busy = true;                                            // shared with read / quickRead: one token user at a time
     let client = null;                                           // MyToyota client
     try {
-      if (stop) await this._set('phStopAt', now);                // counted before sending (a time-out still counts)
+      if (stop) {                                                // counted before sending (a time-out still counts)
+        await this._set('phStopAt', now);
+        const today = this._day(now);                            // local date
+        const sd = this._get('phStopDay', null);                 // { day, stops }
+        await this._set('phStopDay', { day: today, stops: (sd && sd.day === today ? Number(sd.stops) || 0 : 0) + 1 });
+      }
       else {
         await this._set('phStartAt', now);
         const today = this._day(now);                            // local date

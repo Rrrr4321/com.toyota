@@ -379,7 +379,7 @@
         "en": "Stop pre-heat"
       },
       "hint": {
-        "en": "Sends a stop command to the car (this wakes it up). At most one stop per 30 seconds."
+        "en": "Sends a stop command to the car (this wakes it up). Only while pre-heat is running (or shortly after a start from this app), at most once per 30 seconds and 10 times a day."
       }
     },
     {

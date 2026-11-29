@@ -17,6 +17,8 @@
 // - v1.1.0 (29 Nov 2026 15:00, job "Toyota app 1.1", Rene V1): + condition "The car is locked"; pair intro page
 //   (drivers/car/pair/intro.html, no code here).
 // - v1.2.0 (29 Nov 2026 17:15, job "Toyota app 1.2"): + actions preheat_start (temperature, minutes) / preheat_stop.
+//   Review (second agent, same day): only the FIRST car of one pairing gets the pairing tokens (two cars sharing one
+//   refresh token could cancel each other's renewal); the others log in at their first read.
 // ------------------------------------------------------------------------
 // User Config:
 // (none)
@@ -78,11 +80,11 @@ class ToyotaCarDriver extends Homey.Driver {
       return true;
     });
 
-    session.setHandler('list_devices', async () => cars.map((c) => ({
+    session.setHandler('list_devices', async () => cars.map((c, i) => ({
       name: c.name,                                              // nickname / model from the account
       data: { id: c.vin },                                       // VIN identifies the car
       settings: { username, password, vin: c.vin },              // changeable later in the device settings
-      store: { pairTokens: tokens },                             // first read needs no second login
+      store: i === 0 ? { pairTokens: tokens } : {},              // review: first car only (one refresh token per device)
     })));
   }
 }
