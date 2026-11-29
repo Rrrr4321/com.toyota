@@ -44,6 +44,10 @@ wakes the car once, so the app limits it: one start per 10 minutes, a daily maxi
 no start below a battery level you choose (default 20 %) unless the car is charging. Please do not use other tools to
 force frequent refreshes of your car.
 
+**Pre-heat = cabin only.** It warms the cabin (and the seat / steering / window heaters set in the car), like the
+button in the MyToyota app. Battery pre-conditioning is not offered: neither the Toyota cloud interface nor the
+MyToyota app (checked on a bZ4X, 29 Nov 2026) has a remote command for it.
+
 ## Safe for your car and your account
 - Reading uses only the last report your car sent to the Toyota cloud and never wakes the car. The code allows a
   fixed list of read addresses and ONE command address (pre-heat); it never refreshes, locks, unlocks or charges.
