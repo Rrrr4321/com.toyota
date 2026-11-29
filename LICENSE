@@ -27,5 +27,9 @@ The MyToyota Europe login flow and API constants in lib/toyota.js are ported
 from pytoyoda (https://github.com/pytoyoda/pytoyoda), MIT License,
 Copyright (c) the pytoyoda contributors.
 
+The app icon (assets/icon.svg) is the Toyota emblem as published by Simple Icons
+(https://simpleicons.org, icon data CC0-1.0, source: Toyota brand guidelines). It is
+used only to identify the brand the app works with.
+
 Toyota and MyToyota are trademarks of Toyota Motor Corporation. This project
 is not affiliated with, endorsed by or supported by Toyota.
