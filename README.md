@@ -29,6 +29,20 @@ last reported, and the result of the last read.
 - **And:** The car is / is not at home - The car is / is not charging - Pre-heat is / is not running.
 - **Then:** Read the car now.
 
+## Why read only? (your car's 12 V battery)
+Every electric car also has a small 12 V battery that powers its electronics. When an app asks the Toyota cloud
+to *refresh* the car or to send a command (pre-heat, start charging, lock), the cloud wakes the car up, and each
+wake-up uses power from that 12 V battery. Users of other Toyota integrations have reported a flat 12 V battery
+after frequent wake-ups (pytoyoda issue 475) - and a flat 12 V battery can leave the car unable to start.
+
+This app therefore never wakes the car. It only reads the last report the car sent by itself, at most every
+15 minutes. The values can be a little behind (the car reports when it parks, charges or is used), but the
+12 V battery is left alone.
+
+Commands such as pre-heat are possible in a later version, but only after testing on a real car and only when
+there is interest - tell us in the forum topic if you would use them. Please do not use other tools to force
+frequent refreshes of your car.
+
 ## Read only, and safe for your account
 - The app only **reads** the last report your car sent to the Toyota cloud. It never wakes the car, never sends a
   command and never changes anything in the car (the code allows only five read-only addresses).
