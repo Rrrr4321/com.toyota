@@ -1,4 +1,7 @@
 {
+  "1.1.0": {
+    "en": "New: door lock status (Locked yes / no) and which doors or windows are open, with flow cards - read from the car's last report, the car is never woken up. New intro page before the login."
+  },
   "1.0.1": {
     "en": "Link to the community forum topic for questions and feedback."
   },

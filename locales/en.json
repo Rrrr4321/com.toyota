@@ -4,7 +4,8 @@
   },
   "read": {
     "busy": "A read is already running",
-    "none": "none"
+    "none": "none",
+    "closed": "all closed"
   },
   "why": {
     "login": "login refused",

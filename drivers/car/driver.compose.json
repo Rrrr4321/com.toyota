@@ -15,6 +15,8 @@
     "toyota_cabin_temperature",
     "toyota_preheat_target",
     "toyota_heaters",
+    "toyota_locked",
+    "toyota_open",
     "toyota_car_reported",
     "toyota_read_status"
   ],
@@ -29,6 +31,10 @@
     "xlarge": "/drivers/car/assets/images/xlarge.png"
   },
   "pair": [
+    {
+      "id": "intro",
+      "navigation": { "next": "login_credentials" }
+    },
     {
       "id": "login_credentials",
       "template": "login_credentials",

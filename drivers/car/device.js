@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - drivers/car/device.js - one car, READ ONLY - v1.0.0 - 2026-11-29 02:00
+// Toyota (com.toyota) - drivers/car/device.js - one car, READ ONLY - v1.1.0 - 2026-11-29 18:00
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: one Toyota (by VIN) through the MyToyota Europe cloud (lib/toyota.js, read only, never wakes the car).
@@ -6,6 +6,9 @@
 // - Capabilities: battery %, range, charging yes/no + the car's charging text, odometer, km driven today,
 //   distance from home, at home, pre-heat running, cabin temperature (only while pre-heat runs), pre-heat target,
 //   heaters on, time of the car's last report, result of the last read.
+// - v1.1: "Locked" (yes / no) and "Open" (which doors / windows are open, "all closed") from the car's last status
+//   report (cached, no wake). Cars that do not report it keep both empty. Older devices get the two capabilities
+//   added at start.
 // - Device trigger "Car data was read" after every read; on a failed read it brings the last known values with
 //   the reason in "Last read", plus trigger "Reading the car failed". Before the first good read a failure fires
 //   only "Reading the car failed" (never 0 % to a flow).
@@ -32,6 +35,9 @@
 //   old login is ignored; back-off never reads more often than the interval; login key computed before "busy".
 //   Same day (Rene: replace the courier app on its Homey): "Last read" as "✓ HH:MM" / "⚠️ HH:MM reason" and the en dash
 //   in the charging text, exactly as the courier app, so the flow it feeds shows the same texts.
+// - v1.1.0 (29 Nov 2026 18:00, job "Toyota app 1.1", Rene V1): + capabilities toyota_locked / toyota_open and
+//   trigger tokens locked / lock_known / open (lock_known false = the car sent no lock state: a flow must not read
+//   locked=false as "unlocked"). Devices paired with 1.0.x get the two capabilities added in onInit.
 // ------------------------------------------------------------------------
 // User Config:
 // TOYOTA - target: this car via the MyToyota Europe cloud (READ ONLY)
@@ -45,6 +51,8 @@ const TOYOTA = {
   backoffMs: 60 * 60000,      // ... -> wait 1 h before the next try
   deniedMs: 12 * 3600000,     // data refused right after a fresh login (account / service) -> wait 12 h
 };
+// NEW_CAPS - target: capabilities added after 1.0 - added to older devices at start (v1.1)
+const NEW_CAPS = ['toyota_locked', 'toyota_open'];
 // TZ_FALLBACK - target: km today day boundary + HH:MM in "Last read" when the Homey time zone cannot be read
 const TZ_FALLBACK = 'UTC';
 // ------------------------------------------------------------------------
@@ -59,6 +67,9 @@ class ToyotaCarDevice extends Homey.Device {
   // ------------------------------------------------------------------------
   async onInit() {
     this.busy = false;                                           // a read is running
+    for (const cap of NEW_CAPS) {                                // v1.1: devices paired with 1.0.x
+      if (!this.hasCapability(cap)) await this.addCapability(cap).catch((e) => this.error('addCapability', cap, e.message));
+    }
     const pt = this.getStoreValue('pairTokens');                 // tokens of the pairing login (once)
     if (pt) {
       await this.setStoreValue('tokens', pt);
@@ -306,6 +317,8 @@ class ToyotaCarDevice extends Homey.Device {
       preheatTargetC: old('preheatTargetC', null),               // °C
       preheatRunning: old('preheatRunning', null),               // yes / no
       heaters: old('heaters', ''),                               // text
+      locked: old('locked', null),                               // v1.1: yes / no / null = car sends no lock state
+      openText: old('openText', null),                           // v1.1: open doors / windows, "all closed", null = unknown
     };
     try {
       // km today - first odometer of the local day is kept in store "day" { day, odo }
@@ -338,6 +351,11 @@ class ToyotaCarDevice extends Homey.Device {
         out.cabinC = keep(r.climate.cabinC, out.cabinC);
         out.preheatTargetC = keep(r.climate.targetC, out.preheatTargetC);
         out.heaters = r.climate.running ? (r.climate.heaters || []).join(', ') : ''; // off = no heaters
+      }
+      // v1.1: doors / windows (car's last status report)
+      if (r.doors) {
+        if (r.doors.locked === true || r.doors.locked === false) out.locked = r.doors.locked;
+        out.openText = (r.doors.open || []).length ? r.doors.open.join(', ') : this.homey.__('read.closed'); // names or "all closed"
       }
     } catch (e) {
       this.error('Toyota extra fields not computed (battery % still OK):', e.message);
@@ -380,6 +398,8 @@ class ToyotaCarDevice extends Homey.Device {
       toyota_cabin_temperature: n(g.cabinC, 1),                  // °C
       toyota_preheat_target: n(g.preheatTargetC, 1),             // °C
       toyota_heaters: g.preheatRunning ? (g.heaters || this.homey.__('read.none')) : null, // text while pre-heat runs
+      toyota_locked: b(g.locked),                                // v1.1: yes / no
+      toyota_open: g.openText ? String(g.openText) : null,       // v1.1: open doors / windows
       toyota_car_reported: this._when(g.carAt),                  // "29 Nov 21:40"
       toyota_read_status: String(g.readStatus || ''),            // "✓ HH:MM"
     };
@@ -410,6 +430,9 @@ class ToyotaCarDevice extends Homey.Device {
         read_status: String(g.readStatus || ''),                 // ✓ HH:MM / ⚠️ HH:MM reason
         read_ok: ok === true,                                    // this read succeeded
         location_known: Number.isFinite(g.homeKm) && g.homeKm !== null, // false = leave location fields alone
+        locked: g.locked === true,                               // v1.1: yes / no
+        lock_known: g.locked === true || g.locked === false,     // v1.1: false = car sent no lock state (do not read as unlocked)
+        open: String(g.openText || ''),                          // v1.1: open doors / windows, "all closed", '' = unknown
       };
       if (this.driver.readTrigger) this.driver.readTrigger.trigger(this, tokens).catch((e) => this.error('Toyota trigger failed:', e.message));
     } catch (e) {

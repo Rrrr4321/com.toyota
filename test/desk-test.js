@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - test/desk-test.js - desk test with a fake Homey + fake Toyota cloud - v1.0.0 - 2026-11-29 03:00
+// Toyota (com.toyota) - test/desk-test.js - desk test with a fake Homey + fake Toyota cloud - v1.1.0 - 2026-11-29 18:00
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: drivers/car (driver.js + device.js) + lib/toyota.js on the desk (no network, no Homey).
@@ -11,6 +11,8 @@
 // Version Review:
 // - v1.0.0 (29 Nov 2026 03:00, job "Toyota app for the Homey App Store"): first version; fake cloud from the
 //   private courier app's desk test v1.0 (28 Nov 2026).
+// - v1.1.0 (29 Nov 2026 18:00, job "Toyota app 1.1"): fake /v1/vehicle/status + section 13 (locked / open,
+//   car without vehicle status = no call, answer without doors = lock unknown).
 // ------------------------------------------------------------------------
 // User Config:
 const HOME = { lat: 52.0, lon: 5.0 };     // fake Homey location (target: fake geolocation)
@@ -40,7 +42,9 @@ const { DATA_PATHS, createToyota } = require('../lib/toyota');
 const EN = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'locales', 'en.json'), 'utf8')); // English texts
 
 // ---- fake Toyota cloud -------------------------------------------------
-const cloud = { pass: 'pw1', odo: 1000, lat: HOME.lat, lon: HOME.lon, dataStatus: 200, net: false, charging: 'charging', climate: 'stopped', calls: [], pwSends: 0 };
+const cloud = { pass: 'pw1', odo: 1000, lat: HOME.lat, lon: HOME.lon, dataStatus: 200, net: false, charging: 'charging', climate: 'stopped', calls: [], pwSends: 0,
+  status: { doors: { driver: { lockStatus: { status: 'locked' }, openStatus: { status: 'close' } }, passenger: { lockStatus: { status: 'locked' } }, hood: { openStatus: { status: 'close' } } },
+    windows: { driver: { status: 'close' } }, lastUpdateTimestamp: '2026-11-28T20:00:00Z' }, noStatusCar: false }; // v1.1 fake vehicle status
 // jwt - an id_token with a uuid claim
 function jwt() { return 'x.' + Buffer.from(JSON.stringify({ uuid: 'U1' })).toString('base64') + '.y'; }
 // request - same shape as lib httpsRequest
@@ -61,7 +65,7 @@ async function request(o) {
   if (u.pathname.endsWith('/authorize')) return { status: 302, headers: { location: 'com.toyota.oneapp:/oauth2Callback?code=C1' }, text: '' };
   if (u.pathname.endsWith('/access_token')) return { status: 200, headers: {}, text: JSON.stringify({ access_token: 'A', refresh_token: 'R', id_token: jwt(), expires_in: 3600 }) };
   assert.strictEqual(o.method, 'GET', 'data call must be GET');
-  if (u.pathname === '/v2/vehicle/guid') return { status: 200, headers: {}, text: JSON.stringify({ payload: [{ vin: 'VIN1', nickName: 'Silver', modelName: 'bZ4X', evVehicle: true }, { vin: 'VIN2', modelName: 'C-HR+' }] }) };
+  if (u.pathname === '/v2/vehicle/guid') return { status: 200, headers: {}, text: JSON.stringify({ payload: [{ vin: 'VIN1', nickName: 'Silver', modelName: 'bZ4X', evVehicle: true }, { vin: 'VIN2', modelName: 'C-HR+', extendedCapabilities: { vehicleStatus: !cloud.noStatusCar } }] }) };
   if (u.pathname === '/v1/vehicle/electric/status') {
     if (cloud.dataStatus !== 200) return { status: cloud.dataStatus, headers: {}, text: '{}' };
     return { status: 200, headers: {}, text: JSON.stringify({ payload: { batteryLevel: o.headers.vin === 'VIN2' ? 40 : 64,
@@ -71,6 +75,7 @@ async function request(o) {
   if (u.pathname === '/v1/location') return { status: 200, headers: {}, text: JSON.stringify({ payload: { vehicleLocation: { latitude: cloud.lat, longitude: cloud.lon, locationAcquisitionDatetime: '2026-11-28T20:00:00Z' } } }) };
   if (u.pathname === '/v1/vehicle/climate-status') return { status: 200, headers: {}, text: JSON.stringify({ payload: { status: cloud.climate,
     currentTemperature: { value: 12, unit: 'C' }, targetTemperature: { value: 21, unit: 'C' }, seatOptions: { driverSeat: 'HIGH' } } }) };
+  if (u.pathname === '/v1/vehicle/status') return { status: 200, headers: {}, text: JSON.stringify({ payload: cloud.status }) }; // v1.1
   throw new Error('unexpected path ' + u.pathname);
 }
 
@@ -314,6 +319,33 @@ async function makeDevice(homey, driver, paired) {
   Q.settings.password = 'pw1'; await Q.d.onSettings({ changedKeys: ['password'] });
   await pq;
   check('12f old login refused after the change: no block', () => assert.ok(!Q.store.block));
+
+  // 13 - v1.1 doors: locked + all closed; driver unlocked + window + tailgate open; car without status; no doors
+  const L = await makeDevice(homey, driver, { data: { id: 'VIN1' }, settings: { username: 'user@example.com', password: 'pw1' } });
+  await L.d.read('test');
+  let t13 = homey.fired.car_read[homey.fired.car_read.length - 1];
+  check('13a locked, all closed', () => { assert.strictEqual(L.caps.toyota_locked, true); assert.strictEqual(L.caps.toyota_open, 'all closed');
+    assert.strictEqual(t13.locked, true); assert.strictEqual(t13.lock_known, true); assert.strictEqual(t13.open, 'all closed'); });
+  cloud.status = { doors: { driver: { lockStatus: { status: 'unlocked' }, openStatus: { status: 'close' } }, passenger: { lockStatus: { status: 'locked' } },
+    rearBack: { openStatus: { status: 'open' } } }, windows: { driver: { status: 'open' } } };
+  L.store.triedAt = 0; await L.d.read('test');
+  check('13b one door unlocked = not locked; open names', () => { assert.strictEqual(L.caps.toyota_locked, false); assert.strictEqual(L.caps.toyota_open, 'tailgate, driver window'); });
+  cloud.status = { overallStatus: 'ok' };                    // answer without door / window state
+  L.store.triedAt = 0; await L.d.read('test');
+  check('13c answer without doors keeps the last values', () => { assert.strictEqual(L.caps.toyota_locked, false); assert.strictEqual(L.caps.toyota_open, 'tailgate, driver window'); });
+  const R = await makeDevice(homey, driver, { data: { id: 'VIN1' }, settings: { username: 'r@example.com', password: 'pw1' } });
+  await R.d.read('test');
+  t13 = homey.fired.car_read[homey.fired.car_read.length - 1];
+  check('13d never known = lock_known false, empty values', () => { assert.strictEqual(t13.lock_known, false); assert.strictEqual(t13.locked, false); assert.strictEqual(t13.open, '');
+    assert.strictEqual(R.d.getCapabilityValue('toyota_locked'), null); assert.strictEqual(R.d.getCapabilityValue('toyota_open'), null); });
+  cloud.noStatusCar = true;
+  const c13 = cloud.calls.filter((c) => c === 'GET /v1/vehicle/status').length; // status calls so far
+  const S2 = await makeDevice(homey, driver, list[1]);
+  await S2.d.read('test');
+  check('13e car without vehicle status: no status call', () => assert.strictEqual(cloud.calls.filter((c) => c === 'GET /v1/vehicle/status').length, c13));
+  cloud.noStatusCar = false;
+  check('13f intro page exists and comes first', () => { assert.strictEqual(drv.pair[0].id, 'intro'); assert.strictEqual(drv.pair[0].navigation.next, 'login_credentials');
+    assert.ok(fs.existsSync(path.join(__dirname, '..', 'drivers', 'car', 'pair', 'intro.html'))); });
 
   console.log('passed', passed, 'failed', failed);
   process.exit(failed ? 1 : 0);

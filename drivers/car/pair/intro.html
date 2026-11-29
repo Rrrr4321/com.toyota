@@ -1,0 +1,26 @@
+<!-- Toyota (com.toyota) - drivers/car/pair/intro.html - pair intro page - v1.1.0 - 2026-11-29 18:00 -->
+<!-- Key Features: shown before the MyToyota login; explains read only, no wake-ups and where the login is kept. -->
+<!-- Arguments: none (Homey shows the Next button from the pair navigation in driver.compose.json). -->
+<!-- Version Review: v1.1.0 (29 Nov 2026, job "Toyota app 1.1", Rene V1): first version. -->
+<!-- User Config: none -->
+<style>
+  /* intro text block - target: Homey pair view */
+  .toyota-intro p { margin: 0 0 12px 0; line-height: 1.45; }
+  .toyota-intro ul { margin: 0 0 12px 18px; padding: 0; line-height: 1.45; }
+</style>
+<header class="homey-header">
+  <h1 class="homey-title">Add your Toyota</h1>
+</header>
+<div class="toyota-intro">
+  <p>You log in on the next page with the e-mail and password of your <b>MyToyota</b> app (Europe).
+    The car must already be in that app with its connected services active.</p>
+  <ul>
+    <li><b>Read only:</b> the app reads battery, range, charging, odometer, position, pre-heat and locks.
+      It never sends a command to the car.</li>
+    <li><b>Kind to the 12 V battery:</b> it never wakes the car. It reads the last report the car sent by
+      itself, at most every 15 minutes, so values can be a little behind.</li>
+    <li><b>Your login stays on your Homey</b> (device settings) and is only sent to Toyota.
+      A refused login is never retried by itself, so your account is not locked.</li>
+  </ul>
+  <p>Press <b>Next</b> to log in.</p>
+</div>

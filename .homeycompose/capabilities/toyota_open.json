@@ -1,0 +1,10 @@
+{
+  "type": "string",
+  "title": {
+    "en": "Open"
+  },
+  "getable": true,
+  "setable": false,
+  "uiComponent": "sensor",
+  "icon": "/assets/capabilities/open.svg"
+}

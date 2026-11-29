@@ -19,7 +19,10 @@
         { "name": "heaters", "type": "string", "title": { "en": "Heaters on" }, "example": "driver seat, steering" },
         { "name": "read_status", "type": "string", "title": { "en": "Last read" }, "example": "✓ 21:45" },
         { "name": "read_ok", "type": "boolean", "title": { "en": "Read succeeded" }, "example": true },
-        { "name": "location_known", "type": "boolean", "title": { "en": "Position known" }, "example": true }
+        { "name": "location_known", "type": "boolean", "title": { "en": "Position known" }, "example": true },
+        { "name": "locked", "type": "boolean", "title": { "en": "Locked" }, "example": true },
+        { "name": "lock_known", "type": "boolean", "title": { "en": "Lock state known" }, "example": true },
+        { "name": "open", "type": "string", "title": { "en": "Open doors / windows" }, "example": "all closed" }
       ]
     },
     {
@@ -45,12 +48,20 @@
     { "id": "toyota_charging_true", "title": { "en": "Charging started" } },
     { "id": "toyota_charging_false", "title": { "en": "Charging stopped" } },
     { "id": "toyota_preheat_true", "title": { "en": "Pre-heat started" } },
-    { "id": "toyota_preheat_false", "title": { "en": "Pre-heat stopped" } }
+    { "id": "toyota_preheat_false", "title": { "en": "Pre-heat stopped" } },
+    { "id": "toyota_locked_true", "title": { "en": "The car was locked" }, "hint": { "en": "From the car's last status report, so it shows after the car has reported (it is not woken up)." } },
+    { "id": "toyota_locked_false", "title": { "en": "The car was unlocked" }, "hint": { "en": "From the car's last status report, so it shows after the car has reported (it is not woken up)." } },
+    {
+      "id": "toyota_open_changed",
+      "title": { "en": "Open doors / windows changed" },
+      "tokens": [ { "name": "toyota_open", "type": "string", "title": { "en": "Open doors / windows" }, "example": "driver window" } ]
+    }
   ],
   "conditions": [
     { "id": "is_at_home", "title": { "en": "The car !{{is|is not}} at home" } },
     { "id": "is_charging", "title": { "en": "The car !{{is|is not}} charging" } },
-    { "id": "is_preheating", "title": { "en": "Pre-heat !{{is|is not}} running" } }
+    { "id": "is_preheating", "title": { "en": "Pre-heat !{{is|is not}} running" } },
+    { "id": "is_locked", "title": { "en": "The car !{{is|is not}} locked" }, "hint": { "en": "From the car's last status report. A car that does not report its locks counts as not locked." } }
   ],
   "actions": [
     {
