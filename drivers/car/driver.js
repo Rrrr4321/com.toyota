@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - drivers/car/driver.js - pairing + flow cards - v1.2.0 - 2026-11-29 17:15
+// Toyota (com.toyota) - drivers/car/driver.js - pairing + flow cards - v1.2.1 - 2026-11-29 18:30
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: the "Car" devices of this app (one device per car on a MyToyota Europe account).
@@ -19,6 +19,8 @@
 // - v1.2.0 (29 Nov 2026 17:15, job "Toyota app 1.2"): + actions preheat_start (temperature, minutes) / preheat_stop.
 //   Review (second agent, same day): only the FIRST car of one pairing gets the pairing tokens (two cars sharing one
 //   refresh token could cancel each other's renewal); the others log in at their first read.
+// - v1.2.1 (29 Nov 2026 18:30, Rene D3 "much simpler"): "Start pre-heat" takes only the temperature; how long it runs
+//   and which heaters are used = the car's own settings. Timing / weather / at-home logic belongs in the user's Flow.
 // ------------------------------------------------------------------------
 // User Config:
 // (none)
@@ -43,8 +45,8 @@ class ToyotaCarDriver extends Homey.Driver {
     this.homey.flow.getConditionCard('is_locked')             // v1.1: car's last reported lock state
       .registerRunListener(async ({ device }) => device.getCapabilityValue('toyota_locked') === true);
     this.homey.flow.getActionCard('preheat_start')             // v1.2: wakes the car - guards in device.js
-      .registerRunListener(async ({ device, temperature, minutes }) => device.preheatCommand('start',
-        { tempC: Number(temperature), minutes: Number(minutes) || 0 }));
+      .registerRunListener(async ({ device, temperature }) => device.preheatCommand('start',
+        { tempC: Number(temperature), minutes: 0 }));            // v1.2.1: minutes = the car's own setting
     this.homey.flow.getActionCard('preheat_stop')              // v1.2: wakes the car
       .registerRunListener(async ({ device }) => device.preheatCommand('stop', {}));
     this.homey.flow.getActionCard('read_now')

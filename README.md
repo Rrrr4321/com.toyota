@@ -39,7 +39,9 @@ This app therefore never wakes the car to read it. It reads the last report the 
 most every 15 minutes, locks and pre-heat state every minute). The car reports a lock change or a pre-heat start
 within seconds (tested on a bZ4X, 29 Nov 2026), so these show within about a minute.
 
-The only command is **pre-heat start / stop** (since 1.2), sent only when one of your Flows asks for it. Each command
+The only command is **pre-heat start (at a temperature you choose) / stop** (since 1.2), sent only when one of your
+Flows asks for it; how long it runs and which heaters are used follow the car's own settings. When to pre-heat (an
+alarm, the outside temperature, the car at home) is up to your Flow. Each command
 wakes the car once, so the app limits it: one start per 10 minutes, a daily maximum (device setting, default 4) and
 no start below a battery level you choose (default 20 %) unless the car is charging. Please do not use other tools to
 force frequent refreshes of your car.

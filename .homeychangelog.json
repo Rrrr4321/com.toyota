@@ -1,4 +1,7 @@
 {
+  "1.2.1": {
+    "en": "New: start pre-heat at a chosen temperature and stop it from a Flow (with limits that protect the car's 12 V battery); how long it runs follows the car's own settings. Door lock status, open doors / windows and pre-heat now update within about a minute. Intro page before the login."
+  },
   "1.2.0": {
     "en": "New: start and stop pre-heat from a Flow (with limits that protect the car's 12 V battery), and the pre-heat state now updates within about a minute."
   },
