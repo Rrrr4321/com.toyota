@@ -4,27 +4,57 @@
   "compatibility": ">=12.0.0",
   "sdk": 3,
   "runtime": "nodejs",
-  "platforms": ["local"],
-  "name": { "en": "Toyota" },
-  "description": { "en": "Your car's charge, range and whereabouts, ready for your Flows" },
-  "category": ["energy"],
-  "tags": { "en": ["toyota", "mytoyota", "bz4x", "electric car", "ev", "battery", "range", "odometer"] },
-  "permissions": ["homey:manager:geolocation"],
+  "platforms": [
+    "local"
+  ],
+  "name": {
+    "en": "Toyota"
+  },
+  "description": {
+    "en": "Your car's charge, range and whereabouts, ready for your Flows"
+  },
+  "category": [
+    "energy"
+  ],
+  "tags": {
+    "en": [
+      "toyota",
+      "mytoyota",
+      "bz4x",
+      "electric car",
+      "ev",
+      "battery",
+      "range",
+      "odometer"
+    ]
+  },
+  "permissions": [
+    "homey:manager:geolocation"
+  ],
   "brandColor": "#EB0A1E",
   "images": {
     "small": "/assets/images/small.jpg",
     "large": "/assets/images/large.jpg",
     "xlarge": "/assets/images/xlarge.jpg"
   },
-  "author": { "name": "Rene Montsma" },
+  "author": {
+    "name": "Rene Montsma"
+  },
   "contributors": {
     "developers": [
-      { "name": "Rene Montsma" },
-      { "name": "pytoyoda contributors (MyToyota Europe login flow, MIT licence)" }
+      {
+        "name": "Rene Montsma"
+      },
+      {
+        "name": "pytoyoda contributors (MyToyota Europe login flow, MIT licence)"
+      }
     ]
   },
   "source": "https://github.com/Rrrr4321/com.toyota",
   "homepage": "https://github.com/Rrrr4321/com.toyota#readme",
-  "bugs": { "url": "https://github.com/Rrrr4321/com.toyota/issues" },
-  "support": "https://github.com/Rrrr4321/com.toyota/issues"
+  "bugs": {
+    "url": "https://github.com/Rrrr4321/com.toyota/issues"
+  },
+  "support": "https://github.com/Rrrr4321/com.toyota/issues",
+  "homeyCommunityTopicId": 162841
 }

@@ -39,6 +39,8 @@ last reported, and the result of the last read.
 - Your e-mail and password are kept on your Homey only and sent only to Toyota's own login server.
 
 ## Problems or ideas
+Forum topic: https://community.homey.app/t/app-pro-toyota-test-version/162841
+
 Please open an issue: **[Report a problem / suggest an idea](../../issues/new/choose)**.
 Helpful to include: Homey model and firmware, app version, car model and year, what you saw on the device
 (the *Last read* value and any warning), and roughly when it happened. Never post your password or VIN.
