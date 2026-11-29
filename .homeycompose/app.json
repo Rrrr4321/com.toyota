@@ -1,0 +1,30 @@
+{
+  "id": "com.toyota",
+  "version": "1.0.0",
+  "compatibility": ">=12.0.0",
+  "sdk": 3,
+  "runtime": "nodejs",
+  "platforms": ["local"],
+  "name": { "en": "Toyota" },
+  "description": { "en": "Your car's charge, range and whereabouts, ready for your Flows" },
+  "category": ["energy"],
+  "tags": { "en": ["toyota", "mytoyota", "bz4x", "electric car", "ev", "battery", "range", "odometer"] },
+  "permissions": ["homey:manager:geolocation"],
+  "brandColor": "#7A0A12",
+  "images": {
+    "small": "/assets/images/small.png",
+    "large": "/assets/images/large.png",
+    "xlarge": "/assets/images/xlarge.png"
+  },
+  "author": { "name": "Rene Montsma" },
+  "contributors": {
+    "developers": [
+      { "name": "Rene Montsma" },
+      { "name": "pytoyoda contributors (MyToyota Europe login flow, MIT licence)" }
+    ]
+  },
+  "source": "https://github.com/Rrrr4321/com.toyota",
+  "homepage": "https://github.com/Rrrr4321/com.toyota#readme",
+  "bugs": { "url": "https://github.com/Rrrr4321/com.toyota/issues" },
+  "support": "https://github.com/Rrrr4321/com.toyota/issues"
+}

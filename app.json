@@ -1,0 +1,745 @@
+{
+  "_comment": "This file is generated. Please edit .homeycompose/app.json instead.",
+  "id": "com.toyota",
+  "version": "1.0.0",
+  "compatibility": ">=12.0.0",
+  "sdk": 3,
+  "runtime": "nodejs",
+  "platforms": [
+    "local"
+  ],
+  "name": {
+    "en": "Toyota"
+  },
+  "description": {
+    "en": "Your car's charge, range and whereabouts, ready for your Flows"
+  },
+  "category": [
+    "energy"
+  ],
+  "tags": {
+    "en": [
+      "toyota",
+      "mytoyota",
+      "bz4x",
+      "electric car",
+      "ev",
+      "battery",
+      "range",
+      "odometer"
+    ]
+  },
+  "permissions": [
+    "homey:manager:geolocation"
+  ],
+  "brandColor": "#7A0A12",
+  "images": {
+    "small": "/assets/images/small.png",
+    "large": "/assets/images/large.png",
+    "xlarge": "/assets/images/xlarge.png"
+  },
+  "author": {
+    "name": "Rene Montsma"
+  },
+  "contributors": {
+    "developers": [
+      {
+        "name": "Rene Montsma"
+      },
+      {
+        "name": "pytoyoda contributors (MyToyota Europe login flow, MIT licence)"
+      }
+    ]
+  },
+  "source": "https://github.com/Rrrr4321/com.toyota",
+  "homepage": "https://github.com/Rrrr4321/com.toyota#readme",
+  "bugs": {
+    "url": "https://github.com/Rrrr4321/com.toyota/issues"
+  },
+  "support": "https://github.com/Rrrr4321/com.toyota/issues",
+  "flow": {
+    "triggers": [
+      {
+        "id": "car_read",
+        "title": {
+          "en": "Car data was read"
+        },
+        "hint": {
+          "en": "Runs after every read of the car (at most once per read interval). On a failed read the last known values come again, with the reason in 'Last read'."
+        },
+        "tokens": [
+          {
+            "name": "battery",
+            "type": "number",
+            "title": {
+              "en": "Battery %"
+            },
+            "example": 64
+          },
+          {
+            "name": "range_km",
+            "type": "number",
+            "title": {
+              "en": "Range km"
+            },
+            "example": 280
+          },
+          {
+            "name": "odometer_km",
+            "type": "number",
+            "title": {
+              "en": "Odometer km"
+            },
+            "example": 12345
+          },
+          {
+            "name": "km_today",
+            "type": "number",
+            "title": {
+              "en": "Driven today km"
+            },
+            "example": 21.6
+          },
+          {
+            "name": "home_km",
+            "type": "number",
+            "title": {
+              "en": "Distance from home km"
+            },
+            "example": 0.1
+          },
+          {
+            "name": "at_home",
+            "type": "boolean",
+            "title": {
+              "en": "At home"
+            },
+            "example": true
+          },
+          {
+            "name": "charging",
+            "type": "boolean",
+            "title": {
+              "en": "Charging"
+            },
+            "example": false
+          },
+          {
+            "name": "charging_status",
+            "type": "string",
+            "title": {
+              "en": "Charging status"
+            },
+            "example": "charging - 1 h 20 min to full"
+          },
+          {
+            "name": "cabin_c",
+            "type": "number",
+            "title": {
+              "en": "Cabin temperature °C"
+            },
+            "example": 19.5
+          },
+          {
+            "name": "preheat_target_c",
+            "type": "number",
+            "title": {
+              "en": "Pre-heat target °C"
+            },
+            "example": 21
+          },
+          {
+            "name": "preheat_running",
+            "type": "boolean",
+            "title": {
+              "en": "Pre-heat running"
+            },
+            "example": false
+          },
+          {
+            "name": "heaters",
+            "type": "string",
+            "title": {
+              "en": "Heaters on"
+            },
+            "example": "driver seat, steering"
+          },
+          {
+            "name": "read_status",
+            "type": "string",
+            "title": {
+              "en": "Last read"
+            },
+            "example": "OK 21:45"
+          },
+          {
+            "name": "read_ok",
+            "type": "boolean",
+            "title": {
+              "en": "Read succeeded"
+            },
+            "example": true
+          },
+          {
+            "name": "location_known",
+            "type": "boolean",
+            "title": {
+              "en": "Position known"
+            },
+            "example": true
+          }
+        ],
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=car"
+          }
+        ]
+      },
+      {
+        "id": "read_failed",
+        "title": {
+          "en": "Reading the car failed"
+        },
+        "hint": {
+          "en": "Runs when the Toyota cloud could not be read. The device keeps its last known values."
+        },
+        "tokens": [
+          {
+            "name": "reason",
+            "type": "string",
+            "title": {
+              "en": "Reason"
+            },
+            "example": "no answer"
+          }
+        ],
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=car"
+          }
+        ]
+      },
+      {
+        "id": "toyota_range_changed",
+        "title": {
+          "en": "The range changed"
+        },
+        "tokens": [
+          {
+            "name": "toyota_range",
+            "type": "number",
+            "title": {
+              "en": "Range km"
+            },
+            "example": 280
+          }
+        ],
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=car"
+          }
+        ]
+      },
+      {
+        "id": "toyota_odometer_changed",
+        "title": {
+          "en": "The odometer changed"
+        },
+        "tokens": [
+          {
+            "name": "toyota_odometer",
+            "type": "number",
+            "title": {
+              "en": "Odometer km"
+            },
+            "example": 12345
+          }
+        ],
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=car"
+          }
+        ]
+      },
+      {
+        "id": "toyota_at_home_true",
+        "title": {
+          "en": "The car arrived home"
+        },
+        "hint": {
+          "en": "Based on the car's last parked position, so it shows after the car has parked and reported."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=car"
+          }
+        ]
+      },
+      {
+        "id": "toyota_at_home_false",
+        "title": {
+          "en": "The car left home"
+        },
+        "hint": {
+          "en": "Based on the car's last reported position."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=car"
+          }
+        ]
+      },
+      {
+        "id": "toyota_charging_true",
+        "title": {
+          "en": "Charging started"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=car"
+          }
+        ]
+      },
+      {
+        "id": "toyota_charging_false",
+        "title": {
+          "en": "Charging stopped"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=car"
+          }
+        ]
+      },
+      {
+        "id": "toyota_preheat_true",
+        "title": {
+          "en": "Pre-heat started"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=car"
+          }
+        ]
+      },
+      {
+        "id": "toyota_preheat_false",
+        "title": {
+          "en": "Pre-heat stopped"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=car"
+          }
+        ]
+      }
+    ],
+    "conditions": [
+      {
+        "id": "is_at_home",
+        "title": {
+          "en": "The car !{{is|is not}} at home"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=car"
+          }
+        ]
+      },
+      {
+        "id": "is_charging",
+        "title": {
+          "en": "The car !{{is|is not}} charging"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=car"
+          }
+        ]
+      },
+      {
+        "id": "is_preheating",
+        "title": {
+          "en": "Pre-heat !{{is|is not}} running"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=car"
+          }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "id": "read_now",
+        "title": {
+          "en": "Read the car now"
+        },
+        "hint": {
+          "en": "Asks the Toyota cloud for the car's last report right away. Read only: the car is not woken up and nothing in the car changes."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=car"
+          }
+        ]
+      }
+    ]
+  },
+  "drivers": [
+    {
+      "name": {
+        "en": "Car"
+      },
+      "class": "car",
+      "energy": {
+        "electricCar": true
+      },
+      "capabilities": [
+        "measure_battery",
+        "toyota_range",
+        "toyota_charging",
+        "toyota_charge_info",
+        "toyota_odometer",
+        "toyota_km_today",
+        "toyota_at_home",
+        "toyota_home_distance",
+        "toyota_preheat",
+        "toyota_cabin_temperature",
+        "toyota_preheat_target",
+        "toyota_heaters",
+        "toyota_car_reported",
+        "toyota_read_status"
+      ],
+      "capabilitiesOptions": {
+        "measure_battery": {
+          "decimals": 0
+        }
+      },
+      "platforms": [
+        "local"
+      ],
+      "connectivity": [
+        "cloud"
+      ],
+      "images": {
+        "small": "/drivers/car/assets/images/small.png",
+        "large": "/drivers/car/assets/images/large.png",
+        "xlarge": "/drivers/car/assets/images/xlarge.png"
+      },
+      "pair": [
+        {
+          "id": "login_credentials",
+          "template": "login_credentials",
+          "options": {
+            "title": {
+              "en": "Log in with your MyToyota account"
+            },
+            "usernameLabel": {
+              "en": "E-mail address"
+            },
+            "usernamePlaceholder": {
+              "en": "you@example.com"
+            },
+            "passwordLabel": {
+              "en": "Password"
+            },
+            "passwordPlaceholder": {
+              "en": "Password"
+            }
+          }
+        },
+        {
+          "id": "list_devices",
+          "template": "list_devices",
+          "navigation": {
+            "next": "add_devices"
+          }
+        },
+        {
+          "id": "add_devices",
+          "template": "add_devices"
+        }
+      ],
+      "id": "car",
+      "settings": [
+        {
+          "type": "group",
+          "label": {
+            "en": "MyToyota account"
+          },
+          "children": [
+            {
+              "id": "username",
+              "type": "text",
+              "label": {
+                "en": "E-mail address"
+              },
+              "value": "",
+              "hint": {
+                "en": "The e-mail address you use in the MyToyota phone app."
+              }
+            },
+            {
+              "id": "password",
+              "type": "password",
+              "label": {
+                "en": "Password"
+              },
+              "value": "",
+              "hint": {
+                "en": "After a refused login the app stops reading until you change the e-mail or password here, so Toyota does not lock your account."
+              }
+            }
+          ]
+        },
+        {
+          "type": "group",
+          "label": {
+            "en": "Reading"
+          },
+          "children": [
+            {
+              "id": "interval",
+              "type": "number",
+              "label": {
+                "en": "Read every"
+              },
+              "value": 15,
+              "min": 15,
+              "max": 240,
+              "units": {
+                "en": "min"
+              },
+              "hint": {
+                "en": "How often the app asks the Toyota cloud for the car's last report. The car itself is never woken up."
+              }
+            },
+            {
+              "id": "home_radius",
+              "type": "number",
+              "label": {
+                "en": "At home within"
+              },
+              "value": 150,
+              "min": 25,
+              "max": 2000,
+              "units": {
+                "en": "m"
+              },
+              "hint": {
+                "en": "The car counts as at home when its last parked position is within this distance of your Homey's location."
+              }
+            },
+            {
+              "id": "vin",
+              "type": "label",
+              "label": {
+                "en": "VIN"
+              },
+              "value": ""
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "capabilities": {
+    "toyota_at_home": {
+      "type": "boolean",
+      "title": {
+        "en": "At home"
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "insights": true,
+      "insightsTitleTrue": {
+        "en": "Arrived home"
+      },
+      "insightsTitleFalse": {
+        "en": "Left home"
+      }
+    },
+    "toyota_cabin_temperature": {
+      "type": "number",
+      "title": {
+        "en": "Cabin temperature"
+      },
+      "units": {
+        "en": "°C"
+      },
+      "decimals": 1,
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "insights": true
+    },
+    "toyota_car_reported": {
+      "type": "string",
+      "title": {
+        "en": "Car last reported"
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor"
+    },
+    "toyota_charge_info": {
+      "type": "string",
+      "title": {
+        "en": "Charging status"
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor"
+    },
+    "toyota_charging": {
+      "type": "boolean",
+      "title": {
+        "en": "Charging"
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "insights": true,
+      "insightsTitleTrue": {
+        "en": "Charging started"
+      },
+      "insightsTitleFalse": {
+        "en": "Charging stopped"
+      }
+    },
+    "toyota_heaters": {
+      "type": "string",
+      "title": {
+        "en": "Heaters on"
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor"
+    },
+    "toyota_home_distance": {
+      "type": "number",
+      "title": {
+        "en": "Distance from home"
+      },
+      "units": {
+        "en": "km"
+      },
+      "decimals": 1,
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "insights": true
+    },
+    "toyota_km_today": {
+      "type": "number",
+      "title": {
+        "en": "Driven today"
+      },
+      "units": {
+        "en": "km"
+      },
+      "decimals": 1,
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "insights": true
+    },
+    "toyota_odometer": {
+      "type": "number",
+      "title": {
+        "en": "Odometer"
+      },
+      "units": {
+        "en": "km"
+      },
+      "decimals": 0,
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "insights": true
+    },
+    "toyota_preheat": {
+      "type": "boolean",
+      "title": {
+        "en": "Pre-heat"
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "insights": true,
+      "insightsTitleTrue": {
+        "en": "Pre-heat started"
+      },
+      "insightsTitleFalse": {
+        "en": "Pre-heat stopped"
+      }
+    },
+    "toyota_preheat_target": {
+      "type": "number",
+      "title": {
+        "en": "Pre-heat target"
+      },
+      "units": {
+        "en": "°C"
+      },
+      "decimals": 1,
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "insights": true
+    },
+    "toyota_range": {
+      "type": "number",
+      "title": {
+        "en": "Range"
+      },
+      "units": {
+        "en": "km"
+      },
+      "decimals": 0,
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "insights": true
+    },
+    "toyota_read_status": {
+      "type": "string",
+      "title": {
+        "en": "Last read"
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor"
+    }
+  }
+}

@@ -1,0 +1,320 @@
+// Toyota (com.toyota) - test/desk-test.js - desk test with a fake Homey + fake Toyota cloud - v1.0.0 - 2026-11-29 03:00
+// ------------------------------------------------------------------------
+// Key Features:
+// - Target: drivers/car (driver.js + device.js) + lib/toyota.js on the desk (no network, no Homey).
+//   Checks pairing, capabilities, trigger tokens vs app.json, tokens reused, km today, home distance, charging
+//   detection, login block, 12 h wait, back-off, read interval, VIN per device, read-only paths, locale keys.
+// ------------------------------------------------------------------------
+// Arguments: none (node test/desk-test.js or npm test; exit code 1 when a check fails). Needs app.json
+// (built by "homey app validate" / "homey app build").
+// ------------------------------------------------------------------------
+// Version Review:
+// - v1.0.0 (29 Nov 2026 03:00, job "Toyota app for the Homey App Store"): first version; fake cloud from the
+//   private courier app's desk test v1.0 (28 Nov 2026).
+// ------------------------------------------------------------------------
+// User Config:
+const HOME = { lat: 52.0, lon: 5.0 };     // fake Homey location (target: fake geolocation)
+// ------------------------------------------------------------------------
+
+const Module = require('module');            // to hand the code a fake 'homey' module
+const assert = require('assert');            // checks
+const fs = require('fs');                    // read app.json / locales
+const path = require('path');                // file paths
+
+let failed = 0;                              // failed checks
+let passed = 0;                              // passed checks
+// check - one named check; counts instead of stopping
+function check(name, fn) {
+  try { fn(); passed += 1; } catch (e) { failed += 1; console.log('FAIL', name, '-', e.message); }
+}
+// tick - let pending promises run
+const tick = (ms) => new Promise((r) => setTimeout(r, ms || 5));
+
+// fake Homey SDK module (base classes only)
+class FakeBase { log() {} error() {} }
+const origLoad = Module._load;               // real loader
+Module._load = function (req, ...rest) { return req === 'homey' ? { App: FakeBase, Driver: FakeBase, Device: FakeBase } : origLoad.call(this, req, ...rest); };
+const Driver = require('../drivers/car/driver.js');  // driver under test
+const Device = require('../drivers/car/device.js');  // device under test
+const { DATA_PATHS, createToyota } = require('../lib/toyota');
+const EN = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'locales', 'en.json'), 'utf8')); // English texts
+
+// ---- fake Toyota cloud -------------------------------------------------
+const cloud = { pass: 'pw1', odo: 1000, lat: HOME.lat, lon: HOME.lon, dataStatus: 200, net: false, charging: 'charging', climate: 'stopped', calls: [], pwSends: 0 };
+// jwt - an id_token with a uuid claim
+function jwt() { return 'x.' + Buffer.from(JSON.stringify({ uuid: 'U1' })).toString('base64') + '.y'; }
+// request - same shape as lib httpsRequest
+async function request(o) {
+  const u = new URL(o.url);                  // request URL
+  cloud.calls.push(o.method + ' ' + u.pathname);
+  if (cloud.net) { const e = new Error('Toyota: connection failed'); e.code = 'net'; throw e; }
+  if (u.pathname.endsWith('/authenticate')) {
+    const d = JSON.parse(o.body || '{}');    // callbacks answered so far
+    if (!d.callbacks) return { status: 200, headers: {}, text: JSON.stringify({ callbacks: [
+      { type: 'NameCallback', output: [{ value: 'User Name' }], input: [{ value: '' }] },
+      { type: 'PasswordCallback', output: [{ value: 'Password' }], input: [{ value: '' }] }] }) };
+    cloud.pwSends += 1;
+    const pw = d.callbacks.find((c) => c.type === 'PasswordCallback').input[0].value; // password sent
+    if (pw !== cloud.pass) return { status: 401, headers: {}, text: '{}' };
+    return { status: 200, headers: { 'set-cookie': ['s=1; Path=/'] }, text: JSON.stringify({ tokenId: 'TID' }) };
+  }
+  if (u.pathname.endsWith('/authorize')) return { status: 302, headers: { location: 'com.toyota.oneapp:/oauth2Callback?code=C1' }, text: '' };
+  if (u.pathname.endsWith('/access_token')) return { status: 200, headers: {}, text: JSON.stringify({ access_token: 'A', refresh_token: 'R', id_token: jwt(), expires_in: 3600 }) };
+  assert.strictEqual(o.method, 'GET', 'data call must be GET');
+  if (u.pathname === '/v2/vehicle/guid') return { status: 200, headers: {}, text: JSON.stringify({ payload: [{ vin: 'VIN1', nickName: 'Silver', modelName: 'bZ4X', evVehicle: true }, { vin: 'VIN2', modelName: 'C-HR+' }] }) };
+  if (u.pathname === '/v1/vehicle/electric/status') {
+    if (cloud.dataStatus !== 200) return { status: cloud.dataStatus, headers: {}, text: '{}' };
+    return { status: 200, headers: {}, text: JSON.stringify({ payload: { batteryLevel: o.headers.vin === 'VIN2' ? 40 : 64,
+      evRange: { value: 280, unit: 'km' }, chargingStatus: cloud.charging, remainingChargeTime: 80, lastUpdateTimestamp: '2026-11-28T20:00:00Z' } }) };
+  }
+  if (u.pathname === '/v3/telemetry') return { status: 200, headers: {}, text: JSON.stringify({ payload: { odometer: { value: cloud.odo, unit: 'km' }, timestamp: '2026-11-28T20:00:00Z' } }) };
+  if (u.pathname === '/v1/location') return { status: 200, headers: {}, text: JSON.stringify({ payload: { vehicleLocation: { latitude: cloud.lat, longitude: cloud.lon, locationAcquisitionDatetime: '2026-11-28T20:00:00Z' } } }) };
+  if (u.pathname === '/v1/vehicle/climate-status') return { status: 200, headers: {}, text: JSON.stringify({ payload: { status: cloud.climate,
+    currentTemperature: { value: 12, unit: 'C' }, targetTemperature: { value: 21, unit: 'C' }, seatOptions: { driverSeat: 'HIGH' } } }) };
+  throw new Error('unexpected path ' + u.pathname);
+}
+
+// ---- fake Homey --------------------------------------------------------
+// tr - fake homey.__ with __name__ replacement from locales/en.json
+function tr(key, vars) {
+  let s = key.split('.').reduce((o, k) => (o ? o[k] : undefined), EN); // text or undefined
+  assert.ok(typeof s === 'string', 'missing locale key ' + key);
+  Object.keys(vars || {}).forEach((k) => { s = s.split('__' + k + '__').join(vars[k]); });
+  return s;
+}
+// makeHomey - fake homey object (timers off; the test calls maybeRead itself)
+function makeHomey() {
+  const fired = { car_read: [], read_failed: [] };          // trigger calls per card
+  return {
+    fired,
+    __: tr,
+    flow: {
+      getDeviceTriggerCard: (id) => ({ trigger: async (dev, t) => { fired[id].push(t); } }),
+      getConditionCard: () => ({ registerRunListener: () => {} }),
+      getActionCard: () => ({ registerRunListener: () => {} }),
+    },
+    geolocation: { getLatitude: () => HOME.lat, getLongitude: () => HOME.lon },
+    clock: { getTimezone: () => 'Europe/Amsterdam' },
+    setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (t) => clearTimeout(t),
+    setInterval: () => 0, clearInterval: () => {},
+  };
+}
+const ALL = [];                                             // every fake device (driver.getDevices)
+// makeDevice - a device as Homey would create it from a pairing result
+async function makeDevice(homey, driver, paired) {
+  const d = new Device();
+  const settings = { interval: 15, home_radius: 150, ...paired.settings }; // defaults + pairing settings
+  const store = { ...(paired.store || {}) };                // device store
+  const caps = {};                                          // capability values
+  const warn = { text: null };                              // device warning
+  Object.assign(d, {
+    homey, driver, request,
+    getSetting: (k) => settings[k], getData: () => paired.data,
+    getStoreValue: (k) => store[k], setStoreValue: async (k, v) => { store[k] = v; }, unsetStoreValue: async (k) => { delete store[k]; },
+    hasCapability: () => true, getCapabilityValue: (k) => (k in caps ? caps[k] : null),
+    setCapabilityValue: async (k, v) => { caps[k] = v; },
+    setWarning: async (t) => { warn.text = t; }, unsetWarning: async () => { warn.text = null; },
+  });
+  d.homey.setTimeout = () => 0;                             // no real first-read timer in the test
+  await d.onInit();
+  d.homey.setTimeout = (fn, ms) => setTimeout(fn, ms);      // later timers (settings) run for real
+  ALL.push(d);                                              // driver.getDevices()
+  return { d, settings, store, caps, warn };
+}
+
+(async () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'app.json'), 'utf8')); // built app.json
+  const drv = manifest.drivers.find((x) => x.id === 'car');  // car driver
+  const readCard = manifest.flow.triggers.find((t) => t.id === 'car_read'); // trigger with tokens
+  const tokenDefs = readCard.tokens;                         // declared tokens
+
+  // 1 - pairing: wrong password, then right password lists both cars
+  const homey = makeHomey();
+  const driver = new Driver(); driver.homey = homey; driver.request = request; driver.getDevices = () => ALL;
+  await driver.onInit();
+  const h = {};                                              // pair handlers
+  await driver.onPair({ setHandler: (n, fn) => { h[n] = fn; } });
+  const bad = await h.login({ username: 'user@example.com', password: 'nope' });
+  check('1 wrong password = false (Homey shows wrong login)', () => assert.strictEqual(bad, false));
+  const good = await h.login({ username: ' user@example.com ', password: 'pw1' });
+  const list = await h.list_devices();
+  check('1 login ok', () => assert.strictEqual(good, true));
+  check('1 two cars, names, VIN as id', () => { assert.strictEqual(list.length, 2); assert.strictEqual(list[0].name, 'Silver'); assert.strictEqual(list[1].name, 'C-HR+'); assert.strictEqual(list[1].data.id, 'VIN2'); });
+  check('1 settings carry the login (e-mail trimmed)', () => { assert.strictEqual(list[0].settings.username, 'user@example.com'); assert.strictEqual(list[0].settings.password, 'pw1'); });
+  check('1 pairing tokens handed over', () => assert.strictEqual(list[0].store.pairTokens.accessToken, 'A'));
+  check('1 settings ids exist in driver settings', () => {
+    const ids = []; (drv.settings || []).forEach((g) => (g.children || [g]).forEach((c) => ids.push(c.id)));
+    Object.keys(list[0].settings).forEach((k) => assert.ok(ids.includes(k), k));
+  });
+
+  // 2 - first read of car 1 uses the pairing tokens (no password)
+  const pw2 = cloud.pwSends;                                 // password sends so far
+  const A = await makeDevice(homey, driver, list[0]);
+  const r2 = await A.d.read('test');
+  const t2 = homey.fired.car_read[0] || {};
+  check('2 read ok', () => assert.strictEqual(r2.ok, true));
+  check('2 no password sent (pairing tokens)', () => assert.strictEqual(cloud.pwSends, pw2));
+  check('2 capabilities', () => { assert.strictEqual(A.caps.measure_battery, 64); assert.strictEqual(A.caps.toyota_range, 280); assert.strictEqual(A.caps.toyota_odometer, 1000);
+    assert.strictEqual(A.caps.toyota_at_home, true); assert.strictEqual(A.caps.toyota_charging, true); assert.strictEqual(A.caps.toyota_charge_info, 'charging - 1 h 20 min to full');
+    assert.strictEqual(A.caps.toyota_preheat, false); assert.strictEqual(A.d.getCapabilityValue('toyota_heaters'), null); assert.ok(/^OK \d\d:\d\d$/.test(A.caps.toyota_read_status)); });
+  check('2 car reported in local time', () => assert.strictEqual(A.caps.toyota_car_reported, '28 Nov 21:00'));
+  check('2 every capability set is declared on the driver', () => Object.keys(A.caps).forEach((k) => assert.ok(drv.capabilities.includes(k), k)));
+  check('2 trigger tokens = app.json tokens', () => assert.deepStrictEqual(Object.keys(t2).sort(), tokenDefs.map((x) => x.name).sort()));
+  check('2 token types match app.json', () => tokenDefs.forEach((x) => assert.strictEqual(typeof t2[x.name], x.type, x.name)));
+  check('2 only allowed GET data paths', () => cloud.calls.filter((c) => c.startsWith('GET /v')).forEach((c) => assert.ok(DATA_PATHS.includes(c.slice(4)), c)));
+  check('2 no secrets in the stored result', () => { const s = JSON.stringify(A.store.last); ['pw1', 'user@example.com', 'TID'].forEach((x) => assert.ok(!s.includes(x), x)); });
+
+  // 3 - same day, 20 km further, ~10 km away, pre-heat running, charging done
+  cloud.odo = 1020; cloud.lat = HOME.lat + 0.09; cloud.climate = 'running'; cloud.charging = 'chargeComplete';
+  A.store.triedAt = 0;
+  await A.d.read('test');
+  check('3 km today 20', () => assert.strictEqual(A.caps.toyota_km_today, 20));
+  check('3 away ~10 km', () => { assert.strictEqual(A.caps.toyota_at_home, false); assert.ok(A.caps.toyota_home_distance > 9.9 && A.caps.toyota_home_distance < 10.1); });
+  check('3 pre-heat on, cabin 12, target 21, heater', () => { assert.strictEqual(A.caps.toyota_preheat, true); assert.strictEqual(A.caps.toyota_cabin_temperature, 12); assert.strictEqual(A.caps.toyota_preheat_target, 21); assert.strictEqual(A.caps.toyota_heaters, 'driver seat'); });
+  check('3 "chargeComplete" is not charging', () => assert.strictEqual(A.caps.toyota_charging, false));
+  cloud.climate = 'stopped'; cloud.charging = 'charging';
+
+  // 4 - interval: no read within 15 min; setting 30 min respected
+  const n4 = homey.fired.car_read.length;                    // fires so far
+  A.d.maybeRead('timer'); await tick();
+  check('4 no read within 15 min', () => assert.strictEqual(homey.fired.car_read.length, n4));
+  A.settings.interval = 30; A.store.triedAt = Date.now() - 20 * 60000; // 20 min ago, interval 30
+  A.d.maybeRead('timer'); await tick();
+  check('4 interval 30: no read after 20 min', () => assert.strictEqual(homey.fired.car_read.length, n4));
+  A.settings.interval = 5; A.store.triedAt = Date.now() - 10 * 60000; // below the minimum: 15 min used
+  A.d.maybeRead('timer'); await tick();
+  check('4 interval below 15 = 15', () => assert.strictEqual(homey.fired.car_read.length, n4));
+  A.settings.interval = 15;
+
+  // 5 - network failure: last values + failed status, read_failed fired, fail counted
+  cloud.net = true; A.store.tokens = null;
+  const r5 = await A.d.read('test');
+  const t5 = homey.fired.car_read[homey.fired.car_read.length - 1];
+  check('5 failed read', () => { assert.strictEqual(r5.ok, false); assert.strictEqual(r5.code, 'net'); });
+  check('5 last values + reason', () => { assert.ok(t5.read_status.startsWith('Failed') && t5.read_status.includes('no answer'), t5.read_status); assert.strictEqual(t5.battery, 64); assert.strictEqual(t5.read_ok, false); });
+  check('5 read_failed fired', () => assert.strictEqual(homey.fired.read_failed[homey.fired.read_failed.length - 1].reason, 'no answer'));
+  check('5 capability shows the failure, battery kept', () => { assert.ok(A.caps.toyota_read_status.startsWith('Failed')); assert.strictEqual(A.caps.measure_battery, 64); });
+  check('5 fails 1, no warning yet', () => { assert.strictEqual(A.store.fails, 1); assert.strictEqual(A.warn.text, null); });
+  cloud.net = false;
+
+  // 6 - wrong password: block, warning, no automatic retry; new password in settings reads again
+  const B = await makeDevice(homey, driver, { data: { id: 'VIN1' }, settings: { username: 'user@example.com', password: 'wrong', vin: 'VIN1' } });
+  const fails0 = homey.fired.car_read.length;                // car_read fires so far
+  const s6 = cloud.pwSends;                                  // password sends before
+  const r6 = await B.d.read('test');
+  check('6 login refused', () => assert.strictEqual(r6.code, 'login'));
+  check('6 password sent once', () => assert.strictEqual(cloud.pwSends - s6, 1));
+  check('6 failure before any good read: no car_read', () => assert.strictEqual(homey.fired.car_read.length, fails0));
+  check('6 warning shown', () => assert.strictEqual(B.warn.text, EN.warn.login));
+  B.store.triedAt = 0;
+  B.d.maybeRead('timer'); await tick();
+  check('6 blocked: no retry', () => assert.strictEqual(cloud.pwSends - s6, 1));
+  B.settings.password = 'pw1';
+  await B.d.onSettings({ changedKeys: ['password'] });
+  B.d.maybeRead('timer'); await tick(5);
+  check('6 no read while new settings are saved', () => assert.strictEqual(B.store.last.ok, false));
+  await tick(3100);
+  check('6 new password reads, warning gone', () => { assert.strictEqual(B.store.last.ok, true); assert.strictEqual(B.warn.text, null); });
+
+  // 7 - data refused right after login -> 12 h wait; "Read now" clears it
+  const C = await makeDevice(homey, driver, { data: { id: 'VIN1' }, settings: { username: 'user@example.com', password: 'pw1' } });
+  cloud.dataStatus = 401;
+  const r7 = await C.d.read('test');
+  check('7 denied + 12 h wait + warning', () => { assert.strictEqual(r7.code, 'denied'); assert.ok(C.store.deniedUntil > Date.now() + 11 * 3600000); assert.strictEqual(C.warn.text, EN.warn.denied); });
+  C.store.triedAt = 0;
+  const c7 = cloud.calls.length;                             // calls before
+  C.d.maybeRead('timer'); await tick();
+  check('7 no read during the wait', () => assert.strictEqual(cloud.calls.length, c7));
+  cloud.dataStatus = 200;
+  const r7b = await C.d.manualRead();
+  check('7 Read now clears the wait', () => assert.strictEqual(r7b.ok, true));
+
+  // 8 - 3 failures -> back-off 60 min + warning text
+  const D = await makeDevice(homey, driver, { data: { id: 'VIN1' }, settings: { username: 'user@example.com', password: 'pw1' } });
+  cloud.net = true; D.store.fails = 2;
+  await D.d.read('test');
+  check('8 third failure shows the back-off warning', () => assert.ok(D.warn.text && D.warn.text.includes('every hour'), D.warn.text));
+  cloud.net = false; D.store.triedAt = Date.now() - 20 * 60000;
+  const c8 = cloud.calls.length;
+  D.d.maybeRead('timer'); await tick();
+  check('8 back-off: no read after 20 min', () => assert.strictEqual(cloud.calls.length, c8));
+
+  // 9 - second car on the account reads its own VIN; an unknown VIN = data error
+  const E = await makeDevice(homey, driver, list[1]);
+  await E.d.read('test');
+  check('9 VIN2 car = 40 %', () => assert.strictEqual(E.caps.measure_battery, 40));
+  const F = await makeDevice(homey, driver, { data: { id: 'NOPE' }, settings: { username: 'user@example.com', password: 'pw1' } });
+  const r9 = await F.d.read('test');
+  check('9 unknown VIN = data error', () => { assert.strictEqual(r9.code, 'data'); assert.ok(r9.error.includes('NOPE')); });
+
+  // 10 - no login: nothing happens; clock went back = due; time-out after the password = denied
+  const G = await makeDevice(homey, driver, { data: { id: 'VIN1' }, settings: {} });
+  const c10 = cloud.calls.length;
+  G.d.maybeRead('timer'); await tick();
+  check('10 no login = no call', () => assert.strictEqual(cloud.calls.length, c10));
+  const H = await makeDevice(homey, driver, { data: { id: 'VIN1' }, settings: { username: 'user@example.com', password: 'pw1' } });
+  H.store.triedAt = Date.now() + 3600000;                    // clock went back 1 h
+  H.d.maybeRead('timer'); await tick(20);
+  check('10 clock went back = due', () => assert.strictEqual(H.store.last && H.store.last.ok, true));
+  const hang = async (o) => { if (o.url.includes('/authenticate') && o.body && o.body.includes('pw1')) return new Promise(() => {}); return request(o); }; // password answer never comes
+  let e10 = null;                                            // error of the cut read
+  try { await createToyota({ username: 'user@example.com', password: 'pw1', request: hang, totalMs: 50 }).readElectric(); } catch (x) { e10 = x; }
+  check('10 cut after the password = denied (12 h)', () => assert.strictEqual(e10 && e10.code, 'denied'));
+
+  // 11 - texts: every homey.__ key in the code exists; no Estonian left; store texts free of markdown / URLs
+  const code = ['drivers/car/device.js', 'drivers/car/driver.js', 'lib/toyota.js'].map((f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8')).join('\n');
+  check('11 locale keys exist', () => { (code.match(/__\('([a-z_.]+)'/g) || []).filter((m) => !m.endsWith(".'")).forEach((m) => tr(m.slice(4, -1), {})); ['login', 'denied', 'net', 'http', 'data', 'auth', 'other'].forEach((k) => tr('why.' + k, {})); });
+  check('11 no Estonian texts', () => assert.ok(!/[õäöüšž]/i.test(code.replace(/\/\/.*$/gm, '')), 'Estonian letters in code'));
+  const readme = fs.readFileSync(path.join(__dirname, '..', 'README.txt'), 'utf8'); // store description
+  check('11 README.txt plain text, no URL, max 2 paragraphs', () => { assert.ok(!/https?:|www\.|[#*`]/.test(readme)); assert.ok(readme.trim().split(/\n\s*\n|\n/).length <= 2); });
+
+
+  // 12 - review fixes 29 Nov
+  // 12a - the action never lifts a login block and never sends the wrong password again
+  const K = await makeDevice(homey, driver, { data: { id: 'VIN1' }, settings: { username: 'k@example.com', password: 'bad' } });
+  const K2 = await makeDevice(homey, driver, { data: { id: 'VIN2' }, settings: { username: 'k@example.com', password: 'bad' } });
+  const s12 = cloud.pwSends;                                 // password sends before
+  await K.d.read('test');
+  const r12 = await K.d.manualRead(); await K.d.manualRead();
+  check('12a action keeps the login block', () => { assert.strictEqual(r12.ok, false); assert.strictEqual(r12.error, EN.warn.login); assert.strictEqual(cloud.pwSends - s12, 1); });
+  K2.store.triedAt = 0; K2.d.maybeRead('timer'); await tick(10);
+  check('12a other car with the same login is blocked too', () => { assert.strictEqual(cloud.pwSends - s12, 1); assert.strictEqual(K2.warn.text, EN.warn.login); });
+  // 12b - the 12 h wait is lifted by the action once per wait, then refused
+  const M = await makeDevice(homey, driver, { data: { id: 'VIN1' }, settings: { username: 'user@example.com', password: 'pw1' } });
+  cloud.dataStatus = 401;
+  await M.d.read('test');
+  M.store.triedAt = 0;
+  M.store.tokens = null;                                     // fresh login, as after a real refusal
+  const m1 = await M.d.manualRead();                         // early try (still refused -> new wait)
+  M.store.triedAt = 0;
+  const c12 = cloud.calls.length;
+  const m2 = await M.d.manualRead();                         // second early try in the same wait: refused locally
+  check('12b one early try per wait', () => { assert.strictEqual(m1.code, 'denied'); assert.strictEqual(m2.error, EN.warn.denied); assert.strictEqual(cloud.calls.length, c12); });
+  cloud.dataStatus = 200;
+  // 12c - action at most once per 5 min
+  const N = await makeDevice(homey, driver, { data: { id: 'VIN1' }, settings: { username: 'user@example.com', password: 'pw1' } });
+  await N.d.manualRead();
+  const c12c = cloud.calls.length;
+  const n2 = await N.d.manualRead();
+  check('12c second action within 5 min = last result, no call', () => { assert.strictEqual(n2.ok, true); assert.strictEqual(cloud.calls.length, c12c); });
+  // 12d - slow answer to the password = denied (not net)
+  const slow = async (o) => { if (o.url.includes('/authenticate') && o.body && o.body.includes('pw1')) { const e = new Error('Toyota: no answer'); e.code = 'net'; throw e; } return request(o); };
+  let e12 = null;
+  try { await createToyota({ username: 'user@example.com', password: 'pw1', request: slow }).readElectric(); } catch (x) { e12 = x; }
+  check('12d request time-out after the password = denied', () => assert.strictEqual(e12 && e12.code, 'denied'));
+  // 12e - back-off never reads more often than a long interval
+  const P = await makeDevice(homey, driver, { data: { id: 'VIN1' }, settings: { username: 'user@example.com', password: 'pw1', interval: 240 } });
+  P.store.fails = 3; P.store.triedAt = Date.now() - 90 * 60000;  // 90 min ago, interval 4 h
+  const c12e = cloud.calls.length;
+  P.d.maybeRead('timer'); await tick();
+  check('12e back-off with 4 h interval: no read after 90 min', () => assert.strictEqual(cloud.calls.length, c12e));
+  // 12f - a failure of a read with the old login after a login change is ignored
+  const Q = await makeDevice(homey, driver, { data: { id: 'VIN1' }, settings: { username: 'q@example.com', password: 'old' } });
+  const pq = Q.d.read('test');                               // read with the old login, still running
+  Q.settings.password = 'pw1'; await Q.d.onSettings({ changedKeys: ['password'] });
+  await pq;
+  check('12f old login refused after the change: no block', () => assert.ok(!Q.store.block));
+
+  console.log('passed', passed, 'failed', failed);
+  process.exit(failed ? 1 : 0);
+})();

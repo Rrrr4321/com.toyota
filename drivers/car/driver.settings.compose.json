@@ -1,0 +1,54 @@
+[
+  {
+    "type": "group",
+    "label": { "en": "MyToyota account" },
+    "children": [
+      {
+        "id": "username",
+        "type": "text",
+        "label": { "en": "E-mail address" },
+        "value": "",
+        "hint": { "en": "The e-mail address you use in the MyToyota phone app." }
+      },
+      {
+        "id": "password",
+        "type": "password",
+        "label": { "en": "Password" },
+        "value": "",
+        "hint": { "en": "After a refused login the app stops reading until you change the e-mail or password here, so Toyota does not lock your account." }
+      }
+    ]
+  },
+  {
+    "type": "group",
+    "label": { "en": "Reading" },
+    "children": [
+      {
+        "id": "interval",
+        "type": "number",
+        "label": { "en": "Read every" },
+        "value": 15,
+        "min": 15,
+        "max": 240,
+        "units": { "en": "min" },
+        "hint": { "en": "How often the app asks the Toyota cloud for the car's last report. The car itself is never woken up." }
+      },
+      {
+        "id": "home_radius",
+        "type": "number",
+        "label": { "en": "At home within" },
+        "value": 150,
+        "min": 25,
+        "max": 2000,
+        "units": { "en": "m" },
+        "hint": { "en": "The car counts as at home when its last parked position is within this distance of your Homey's location." }
+      },
+      {
+        "id": "vin",
+        "type": "label",
+        "label": { "en": "VIN" },
+        "value": ""
+      }
+    ]
+  }
+]

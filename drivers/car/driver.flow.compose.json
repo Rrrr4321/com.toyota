@@ -1,0 +1,62 @@
+{
+  "triggers": [
+    {
+      "id": "car_read",
+      "title": { "en": "Car data was read" },
+      "hint": { "en": "Runs after every read of the car (at most once per read interval). On a failed read the last known values come again, with the reason in 'Last read'." },
+      "tokens": [
+        { "name": "battery", "type": "number", "title": { "en": "Battery %" }, "example": 64 },
+        { "name": "range_km", "type": "number", "title": { "en": "Range km" }, "example": 280 },
+        { "name": "odometer_km", "type": "number", "title": { "en": "Odometer km" }, "example": 12345 },
+        { "name": "km_today", "type": "number", "title": { "en": "Driven today km" }, "example": 21.6 },
+        { "name": "home_km", "type": "number", "title": { "en": "Distance from home km" }, "example": 0.1 },
+        { "name": "at_home", "type": "boolean", "title": { "en": "At home" }, "example": true },
+        { "name": "charging", "type": "boolean", "title": { "en": "Charging" }, "example": false },
+        { "name": "charging_status", "type": "string", "title": { "en": "Charging status" }, "example": "charging - 1 h 20 min to full" },
+        { "name": "cabin_c", "type": "number", "title": { "en": "Cabin temperature °C" }, "example": 19.5 },
+        { "name": "preheat_target_c", "type": "number", "title": { "en": "Pre-heat target °C" }, "example": 21 },
+        { "name": "preheat_running", "type": "boolean", "title": { "en": "Pre-heat running" }, "example": false },
+        { "name": "heaters", "type": "string", "title": { "en": "Heaters on" }, "example": "driver seat, steering" },
+        { "name": "read_status", "type": "string", "title": { "en": "Last read" }, "example": "OK 21:45" },
+        { "name": "read_ok", "type": "boolean", "title": { "en": "Read succeeded" }, "example": true },
+        { "name": "location_known", "type": "boolean", "title": { "en": "Position known" }, "example": true }
+      ]
+    },
+    {
+      "id": "read_failed",
+      "title": { "en": "Reading the car failed" },
+      "hint": { "en": "Runs when the Toyota cloud could not be read. The device keeps its last known values." },
+      "tokens": [
+        { "name": "reason", "type": "string", "title": { "en": "Reason" }, "example": "no answer" }
+      ]
+    },
+    {
+      "id": "toyota_range_changed",
+      "title": { "en": "The range changed" },
+      "tokens": [ { "name": "toyota_range", "type": "number", "title": { "en": "Range km" }, "example": 280 } ]
+    },
+    {
+      "id": "toyota_odometer_changed",
+      "title": { "en": "The odometer changed" },
+      "tokens": [ { "name": "toyota_odometer", "type": "number", "title": { "en": "Odometer km" }, "example": 12345 } ]
+    },
+    { "id": "toyota_at_home_true", "title": { "en": "The car arrived home" }, "hint": { "en": "Based on the car's last parked position, so it shows after the car has parked and reported." } },
+    { "id": "toyota_at_home_false", "title": { "en": "The car left home" }, "hint": { "en": "Based on the car's last reported position." } },
+    { "id": "toyota_charging_true", "title": { "en": "Charging started" } },
+    { "id": "toyota_charging_false", "title": { "en": "Charging stopped" } },
+    { "id": "toyota_preheat_true", "title": { "en": "Pre-heat started" } },
+    { "id": "toyota_preheat_false", "title": { "en": "Pre-heat stopped" } }
+  ],
+  "conditions": [
+    { "id": "is_at_home", "title": { "en": "The car !{{is|is not}} at home" } },
+    { "id": "is_charging", "title": { "en": "The car !{{is|is not}} charging" } },
+    { "id": "is_preheating", "title": { "en": "Pre-heat !{{is|is not}} running" } }
+  ],
+  "actions": [
+    {
+      "id": "read_now",
+      "title": { "en": "Read the car now" },
+      "hint": { "en": "Asks the Toyota cloud for the car's last report right away. Read only: the car is not woken up and nothing in the car changes." }
+    }
+  ]
+}

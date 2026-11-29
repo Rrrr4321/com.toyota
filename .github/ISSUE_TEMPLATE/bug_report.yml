@@ -1,0 +1,46 @@
+name: Problem report
+description: Something does not work as expected
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "Thanks for reporting. Never post your MyToyota password or your car's VIN."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you expect, and what did you see instead?
+    validations:
+      required: true
+  - type: input
+    id: lastread
+    attributes:
+      label: "\"Last read\" value and any warning on the device"
+      placeholder: "e.g. Failed 21:45 - no answer"
+  - type: input
+    id: car
+    attributes:
+      label: Car model and year
+      placeholder: "e.g. bZ4X 2025"
+    validations:
+      required: true
+  - type: input
+    id: homey
+    attributes:
+      label: Homey model, firmware and app version
+      placeholder: "e.g. Homey Pro (Early 2023), 12.9.0, Toyota 1.0.0"
+    validations:
+      required: true
+  - type: input
+    id: country
+    attributes:
+      label: Country of your MyToyota account
+  - type: input
+    id: when
+    attributes:
+      label: When did it happen (date, time, time zone)?
+  - type: input
+    id: diag
+    attributes:
+      label: Diagnostics report id (optional)
+      description: "Homey app > Settings > Apps > Toyota > Send diagnostics report, then paste the id here."

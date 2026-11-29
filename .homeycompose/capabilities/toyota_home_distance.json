@@ -1,0 +1,10 @@
+{
+  "type": "number",
+  "title": { "en": "Distance from home" },
+  "units": { "en": "km" },
+  "decimals": 1,
+  "getable": true,
+  "setable": false,
+  "uiComponent": "sensor",
+  "insights": true
+}

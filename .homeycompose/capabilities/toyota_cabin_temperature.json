@@ -1,0 +1,10 @@
+{
+  "type": "number",
+  "title": { "en": "Cabin temperature" },
+  "units": { "en": "°C" },
+  "decimals": 1,
+  "getable": true,
+  "setable": false,
+  "uiComponent": "sensor",
+  "insights": true
+}

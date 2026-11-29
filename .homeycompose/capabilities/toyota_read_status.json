@@ -1,0 +1,7 @@
+{
+  "type": "string",
+  "title": { "en": "Last read" },
+  "getable": true,
+  "setable": false,
+  "uiComponent": "sensor"
+}

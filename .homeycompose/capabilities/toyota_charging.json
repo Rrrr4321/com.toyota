@@ -1,0 +1,10 @@
+{
+  "type": "boolean",
+  "title": { "en": "Charging" },
+  "getable": true,
+  "setable": false,
+  "uiComponent": "sensor",
+  "insights": true,
+  "insightsTitleTrue": { "en": "Charging started" },
+  "insightsTitleFalse": { "en": "Charging stopped" }
+}

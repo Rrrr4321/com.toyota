@@ -1,0 +1,419 @@
+// Toyota (com.toyota) - drivers/car/device.js - one car, READ ONLY - v1.0.0 - 2026-11-29 02:00
+// ------------------------------------------------------------------------
+// Key Features:
+// - Target: one Toyota (by VIN) through the MyToyota Europe cloud (lib/toyota.js, read only, never wakes the car).
+// - Reads every "Read every" minutes (setting, min 15) by its own timer; no flow is needed.
+// - Capabilities: battery %, range, charging yes/no + the car's charging text, odometer, km driven today,
+//   distance from home, at home, pre-heat running, cabin temperature (only while pre-heat runs), pre-heat target,
+//   heaters on, time of the car's last report, result of the last read.
+// - Device trigger "Car data was read" after every read; on a failed read it brings the last known values with
+//   the reason in "Last read", plus trigger "Reading the car failed". Before the first good read a failure fires
+//   only "Reading the car failed" (never 0 % to a flow).
+// - Lock-out safety: a refused login is never retried until the e-mail or password is changed in the device
+//   settings (or "Read the car now" is used); data refused right after a login = no reads for 12 h;
+//   3 other failures in a row = every 60 min. Problems show as a device warning.
+// - Distance from home = from the Homey's own location (permission homey:manager:geolocation).
+// - km today = odometer now minus the first odometer read of the local day.
+// ------------------------------------------------------------------------
+// Arguments:
+// - Device settings: username (e-mail), password, interval (min), home_radius (m), vin (label, set at pairing).
+// - Device data: { id: VIN }. Device store (internal): pairTokens (from pairing, used once), tokens, tokensKey,
+//   salt, block, deniedUntil, fails, triedAt, last, good, day.
+// - manualRead() - flow action "Read the car now": clears a login block / 12 h wait, reads once, returns the result.
+// ------------------------------------------------------------------------
+// Version Review:
+// - v1.0.0 (29 Nov 2026 02:00, job "Toyota app for the Homey App Store"): first store version. Read logic,
+//   lock-out safety, km today and home distance ported from the private courier app's app.js v1.0.0 (28 Nov 2026,
+//   reviewed by a second agent that day); state moved from app settings to the device store, flow trigger moved
+//   to the device, values also shown as capabilities, read interval and home radius as settings.
+//   Review (second agent, same day): "Read the car now" no longer lifts a login block, lifts the 12 h wait once per
+//   wait and reads at most once per 5 min (a Flow may run it often); a refused login blocks the other cars with the
+//   same login; first reads spread over 60 s; no read while new settings are saved and a failure of a read with the
+//   old login is ignored; back-off never reads more often than the interval; login key computed before "busy".
+// ------------------------------------------------------------------------
+// User Config:
+// TOYOTA - target: this car via the MyToyota Europe cloud (READ ONLY)
+const TOYOTA = {
+  minMinutes: 15,             // never read more often than this (the car reports itself; more often adds nothing)
+  firstMs: 15000,             // first read 15 s after the device starts (Homey busy at boot) ...
+  spreadMs: 60000,            // ... plus a random 0-60 s, so several cars of one account do not log in at the same moment
+  actionGapMs: 5 * 60000,     // flow action "Read the car now": at most one cloud read per 5 min (a Flow may run it often)
+  tickMs: 60000,              // the timer checks every 60 s whether a read is due
+  backoffAfter: 3,            // that many failures in a row (not login) ...
+  backoffMs: 60 * 60000,      // ... -> wait 1 h before the next try
+  deniedMs: 12 * 3600000,     // data refused right after a fresh login (account / service) -> wait 12 h
+};
+// TZ_FALLBACK - target: km today day boundary + HH:MM in "Last read" when the Homey time zone cannot be read
+const TZ_FALLBACK = 'UTC';
+// ------------------------------------------------------------------------
+
+const Homey = require('homey');                                  // Homey Apps SDK v3
+const crypto = require('crypto');                                // HMAC login fingerprint
+const { createToyota } = require('../../lib/toyota');            // read-only MyToyota client
+
+class ToyotaCarDevice extends Homey.Device {
+  // ------------------------------------------------------------------------
+  // onInit - take the pairing tokens, start the timer; first read after TOYOTA.firstMs
+  // ------------------------------------------------------------------------
+  async onInit() {
+    this.busy = false;                                           // a read is running
+    const pt = this.getStoreValue('pairTokens');                 // tokens of the pairing login (once)
+    if (pt) {
+      await this.setStoreValue('tokens', pt);
+      await this.setStoreValue('tokensKey', this._loginKey());   // they belong to the login typed at pairing
+      await this.unsetStoreValue('pairTokens');
+    }
+    this.loginGen = 0;                                           // review: +1 on every login change (stale results ignored)
+    this.settingsChanging = false;                               // review: true while new settings are being saved
+    const firstMs = TOYOTA.firstMs + Math.floor(Math.random() * TOYOTA.spreadMs); // review: cars of one account do not log in at once
+    this.firstTimer = this.homey.setTimeout(() => this.maybeRead('start'), firstMs); // first read soon after start
+    this.tickTimer = this.homey.setInterval(() => this.maybeRead('timer'), TOYOTA.tickMs); // then check every minute
+    this.log('Toyota car started - read only, every', this._intervalMin(), 'min');
+  }
+
+  // onUninit / onDeleted - stop the timers
+  async onUninit() { this._stop(); }
+  async onDeleted() { this._stop(); }
+  _stop() {
+    if (this.firstTimer) this.homey.clearTimeout(this.firstTimer);
+    if (this.tickTimer) this.homey.clearInterval(this.tickTimer);
+    if (this.settingsTimer) this.homey.clearTimeout(this.settingsTimer);
+    this.firstTimer = null; this.tickTimer = null; this.settingsTimer = null;
+  }
+
+  // ------------------------------------------------------------------------
+  // onSettings - a NEW e-mail / password: drop the login block and the waits, read soon
+  // ------------------------------------------------------------------------
+  async onSettings({ changedKeys }) {
+    if (!changedKeys.includes('username') && !changedKeys.includes('password')) return; // interval / radius: keep the rhythm
+    this.loginGen += 1;                                          // review: a read still running with the old login is ignored
+    this.settingsChanging = true;                                // review: getSetting() still gives the OLD login until saved
+    await this.setStoreValue('block', null);                     // the person typed a new login: one try allowed
+    await this.setStoreValue('deniedUntil', 0);
+    await this.setStoreValue('deniedOverride', false);
+    await this.setStoreValue('fails', 0);
+    await this.setStoreValue('triedAt', 0);                      // next tick may read
+    if (this.settingsTimer) this.homey.clearTimeout(this.settingsTimer);
+    this.settingsTimer = this.homey.setTimeout(() => {           // after the new settings are saved
+      this.settingsChanging = false;
+      this.settingsTimer = null;
+      this.maybeRead('settings');
+    }, 3000);
+  }
+
+  // _get - one store value with a default when it is not set
+  _get(key, dflt) {
+    const v = this.getStoreValue(key);                           // stored value (null / undefined when not set)
+    return v === null || v === undefined ? dflt : v;
+  }
+
+  // _set - one store value; never throws (logged)
+  _set(key, value) {
+    return this.setStoreValue(key, value).catch((e) => this.error('store', key, e.message));
+  }
+
+  // _intervalMin - read interval in minutes from the settings (never below TOYOTA.minMinutes)
+  _intervalMin() {
+    const m = Number(this.getSetting('interval'));               // setting "Read every"
+    return Number.isFinite(m) && m >= TOYOTA.minMinutes ? m : TOYOTA.minMinutes;
+  }
+
+  // _loginKey - fingerprint of the current login (HMAC with a random per-device secret; never the login itself)
+  _loginKey() {
+    const u = String(this.getSetting('username') || '').trim();  // e-mail
+    const p = String(this.getSetting('password') || '');         // password
+    let salt = this.getStoreValue('salt');                       // random secret, made once
+    if (!salt) { salt = crypto.randomBytes(16).toString('hex'); this._set('salt', salt); }
+    return crypto.createHmac('sha256', salt).update(u + '\n' + p).digest('hex').slice(0, 16);
+  }
+
+  // _tz - the Homey's time zone (fallback TZ_FALLBACK)
+  _tz() {
+    try { return this.homey.clock.getTimezone() || TZ_FALLBACK; } catch (e) { return TZ_FALLBACK; }
+  }
+
+  // _hhmm - local HH:MM of ms (Homey time zone)
+  _hhmm(ms) {
+    const q = {};                                                // date parts
+    new Intl.DateTimeFormat('en-GB', { timeZone: this._tz(), hour: '2-digit', minute: '2-digit', hour12: false })
+      .formatToParts(new Date(ms)).forEach((x) => { q[x.type] = x.value; });
+    return q.hour + ':' + q.minute;
+  }
+
+  // _day - local date YYYY-MM-DD of ms (Homey time zone)
+  _day(ms) {
+    const q = {};                                                // date parts
+    new Intl.DateTimeFormat('en-US', { timeZone: this._tz(), year: 'numeric', month: '2-digit', day: '2-digit' })
+      .formatToParts(new Date(ms)).forEach((x) => { q[x.type] = x.value; });
+    return q.year + '-' + q.month + '-' + q.day;
+  }
+
+  // _when - local "D Mon HH:MM" of an ISO time (capability "Car last reported")
+  _when(iso) {
+    const ms = Date.parse(iso);                                  // ms or NaN
+    if (!Number.isFinite(ms)) return null;
+    const d = new Intl.DateTimeFormat('en-GB', { timeZone: this._tz(), day: 'numeric', month: 'short' }).format(new Date(ms)); // e.g. "29 Nov"
+    return d + ' ' + this._hhmm(ms);
+  }
+
+  // ------------------------------------------------------------------------
+  // maybeRead - start a read when due (interval, back-off, login block, 12 h wait); never throws
+  // ------------------------------------------------------------------------
+  maybeRead(source) {
+    try {
+      if (this.busy || this.settingsChanging) return;            // review: never read with a half-saved login
+      if (!this.getSetting('username') || !this.getSetting('password')) return; // no login typed
+      const block = this._get('block', null);                    // login fingerprint that was refused
+      if (block && block === this._loginKey()) return;           // same wrong login: never again (lock-out)
+      const fails = Number(this._get('fails', 0));               // failures in a row
+      const every = this._intervalMin() * 60000;                 // ms between reads (setting)
+      const wait = fails >= TOYOTA.backoffAfter ? Math.max(TOYOTA.backoffMs, every) : every; // review: back-off never reads more often
+      const since = Date.now() - Number(this._get('triedAt', 0)); // ms since the last try
+      if (since >= 0 && since < wait) return;                    // clock went back (negative) = due
+      const until = Math.min(Number(this._get('deniedUntil', 0)), Date.now() + TOYOTA.deniedMs); // capped at 12 h from now
+      if (Date.now() < until) return;                            // account / service refused - wait
+      this.read(source).catch(() => {});                         // result stored; errors already logged
+    } catch (e) {
+      this.error('Toyota read not started:', e.message);
+    }
+  }
+
+  // ------------------------------------------------------------------------
+  // manualRead - flow action "Read the car now". Review 29 Nov (a Flow may run it every few minutes):
+  // - a refused login stays blocked (only a changed e-mail / password lifts it) -> error with the reason
+  // - the 12 h wait after "data refused" is lifted at most once per wait (deniedOverride)
+  // - at most one cloud read per TOYOTA.actionGapMs; a run within that gap returns the last result
+  // ------------------------------------------------------------------------
+  async manualRead() {
+    if (this.settingsChanging) return { ok: false, at: new Date().toISOString(), error: this.homey.__('read.busy') };
+    const block = this._get('block', null);                      // refused login fingerprint
+    if (block && block === this._loginKey()) return { ok: false, at: new Date().toISOString(), error: this.homey.__('warn.login') };
+    if (Date.now() < Number(this._get('deniedUntil', 0))) {
+      if (this._get('deniedOverride', false)) return { ok: false, at: new Date().toISOString(), error: this.homey.__('warn.denied') };
+      await this.setStoreValue('deniedOverride', true);          // one early try per wait
+      await this.setStoreValue('deniedUntil', 0);
+    }
+    const since = Date.now() - Number(this._get('triedAt', 0));  // ms since the last try
+    if (since >= 0 && since < TOYOTA.actionGapMs) return this._get('last', { ok: false, at: new Date().toISOString(), error: this.homey.__('read.busy') });
+    return this.read('action');
+  }
+
+  // ------------------------------------------------------------------------
+  // read - one READ-ONLY MyToyota read. Stores last (every try) and good (last good one), sets the capabilities,
+  // fires the triggers. Returns last. Never throws.
+  // ------------------------------------------------------------------------
+  async read(source) {
+    if (this.busy) return { ok: false, at: new Date().toISOString(), error: this.homey.__('read.busy') };
+    const key = this._loginKey();                                // login of this try (the block uses it); review: before busy
+    const gen = this.loginGen;                                   // review: login generation of this try
+    this.busy = true;
+    const at = new Date().toISOString();                         // time of this try
+    let out;                                                     // result stored in last
+    try {
+      await this._set('triedAt', Date.now());
+      const same = this._get('tokensKey', null) === key;         // stored tokens belong to this login
+      const client = createToyota({ username: String(this.getSetting('username') || '').trim(),
+        password: String(this.getSetting('password') || ''), vin: this.getData().id,
+        tokens: same ? this._get('tokens', null) : null, request: this.request }); // request = desk-test fake
+      try {
+        const r = await client.readElectric();                   // GET car list + electric status (+ 3 cached reads)
+        out = { ok: true, at, batteryPct: r.batteryPct, rangeKm: r.rangeKm, chargingStatus: r.chargingStatus,
+          remainingMin: r.remainingMin, carAt: r.carAt };
+        Object.assign(out, this._carStats(r, this._get('good', null))); // odometer, km today, home, pre-heat
+        out.readStatus = 'OK ' + this._hhmm(Date.now());         // capability "Last read"
+        out.extraErrors = r.extraErrors || [];                   // diagnosis (paths + codes only)
+        await this._set('good', out);
+        await this._set('fails', 0);
+        await this._set('block', null);
+        await this._set('deniedUntil', 0);
+        await this._set('deniedOverride', false);
+        this.log('Toyota read OK (' + source + '): battery', r.batteryPct + '%, range', r.rangeKm, 'km, car reported', r.carAt,
+          (out.extraErrors.length ? '| extra reads failed: ' + out.extraErrors.join(', ') : ''));
+        this.unsetWarning().catch(() => {});
+        await this._show(out);                                   // capabilities
+        this._fire(out, true);                                   // trigger "Car data was read"
+      } finally {
+        await this._set('tokens', client.tokens());              // keep (refreshed) tokens even after a data error
+        await this._set('tokensKey', key);
+      }
+    } catch (e) {
+      out = { ok: false, at, error: e.message, code: e.code || null };
+      const why = this.homey.__('why.' + (['login', 'denied', 'net', 'http', 'data', 'auth'].includes(e.code) ? e.code : 'other')); // short reason
+      const good = this._get('good', null);                      // last good read
+      const status = this.homey.__('read.failed_at', { time: this._hhmm(Date.now()), why }); // "Failed HH:MM - reason"
+      this.setCapabilityValue('toyota_read_status', status).catch(() => {});
+      if (good) this._fire(Object.assign({}, good, { readStatus: status }), false); // last known values stay
+      if (this.driver.failTrigger) this.driver.failTrigger.trigger(this, { reason: why }).catch((x) => this.error('trigger', x.message));
+      if (gen !== this.loginGen) {
+        this.log('Toyota read with the old login failed after a login change - ignored');  // review: new login keeps its chance
+      } else if (e.code === 'login') {
+        await this._set('block', key);                           // never retry this login by itself (the one that was sent)
+        this.setWarning(this.homey.__('warn.login')).catch(() => {});
+        this.error('Toyota login refused (' + source + '): no automatic reads until the login is changed -', e.message);
+        this._blockSameLogin();                                  // review: other cars of this account stop too
+      } else if (e.code === 'denied') {
+        await this._set('deniedUntil', Date.now() + TOYOTA.deniedMs); // no reads for 12 h
+        this.setWarning(this.homey.__('warn.denied')).catch(() => {});
+        this.error('Toyota data refused right after login (' + source + '): next try in 12 h -', e.message);
+      } else {
+        const fails = Number(this._get('fails', 0)) + 1;         // failures in a row, this one included
+        await this._set('fails', fails);
+        if (fails >= TOYOTA.backoffAfter) this.setWarning(this.homey.__('warn.backoff', { why })).catch(() => {});
+        this.error('Toyota read failed (' + source + '), failures in a row:', fails, '-', e.message);
+      }
+    } finally {
+      this.busy = false;
+    }
+    await this._set('last', out);
+    return out;
+  }
+
+  // ------------------------------------------------------------------------
+  // _blockSameLogin - review 29 Nov: a refused login also blocks every other car device with the same e-mail +
+  // password, so one wrong password is not sent once per car. Never throws.
+  // ------------------------------------------------------------------------
+  _blockSameLogin() {
+    try {
+      const u = String(this.getSetting('username') || '').trim(); // refused e-mail
+      const p = String(this.getSetting('password') || '');        // refused password
+      for (const d of this.driver.getDevices()) {
+        if (d === this || typeof d._loginKey !== 'function') continue;
+        if (String(d.getSetting('username') || '').trim() !== u || String(d.getSetting('password') || '') !== p) continue;
+        d.setStoreValue('block', d._loginKey()).catch(() => {}); // its own fingerprint of the same login
+        d.setWarning(this.homey.__('warn.login')).catch(() => {});
+      }
+    } catch (e) {
+      this.error('Toyota: other cars not blocked:', e.message);
+    }
+  }
+
+  // ------------------------------------------------------------------------
+  // _carStats - fields from one read r and the previous good read prev (unknown = previous value). Never throws.
+  // ------------------------------------------------------------------------
+  _carStats(r, prev) {
+    const p = prev || {};                                        // previous good read (last known values)
+    const old = (k, d) => (p[k] === undefined ? d : p[k]);       // previous value of field k, else d
+    const keep = (v, o) => (v !== null && v !== undefined && Number.isFinite(Number(v)) ? Number(v) : o); // new number or old
+    const out = {
+      odometerKm: (Number(r.odometerKm) > 0 && !(Number.isFinite(p.odometerKm) && Number(r.odometerKm) < p.odometerKm - 1))
+        ? Number(r.odometerKm) : old('odometerKm', null),        // km; 0 / backwards = ignored
+      kmToday: old('kmToday', null),                             // km since the first read today
+      homeKm: old('homeKm', null),                               // km from the Homey
+      atHome: old('atHome', null),                               // within the home radius
+      cabinC: old('cabinC', null),                               // °C (only measured while pre-heat runs)
+      preheatTargetC: old('preheatTargetC', null),               // °C
+      preheatRunning: old('preheatRunning', null),               // yes / no
+      heaters: old('heaters', ''),                               // text
+    };
+    try {
+      // km today - first odometer of the local day is kept in store "day" { day, odo }
+      if (out.odometerKm !== null) {
+        const today = this._day(Date.now());                     // local date now
+        let first = this._get('day', null);                      // first read of the day
+        if (!first || first.day !== today || !Number.isFinite(Number(first.odo))) {
+          first = { day: today, odo: out.odometerKm };           // first good odometer today
+          this._set('day', first);
+        }
+        out.kmToday = Math.max(0, Math.round((out.odometerKm - Number(first.odo)) * 10) / 10); // km, 1 decimal
+      }
+      // distance to home (Homey's own location)
+      if (r.location) {
+        const hLat = Number(this.homey.geolocation.getLatitude()); // Homey latitude
+        const hLon = Number(this.homey.geolocation.getLongitude()); // Homey longitude
+        if (Number.isFinite(hLat) && Number.isFinite(hLon) && !(hLat === 0 && hLon === 0)) {
+          const rad = (d) => (d * Math.PI) / 180;                // degrees -> radians
+          const a = Math.sin(rad(r.location.lat - hLat) / 2) ** 2
+            + Math.cos(rad(hLat)) * Math.cos(rad(r.location.lat)) * Math.sin(rad(r.location.lon - hLon) / 2) ** 2; // haversine
+          const m = 2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(a))); // metres
+          const radius = Number(this.getSetting('home_radius')) || 150; // setting "At home within" (m)
+          out.homeKm = Math.round(m / 100) / 10;                 // km, 1 decimal
+          out.atHome = m <= radius;
+        }
+      }
+      // pre-heat
+      if (r.climate) {
+        out.preheatRunning = !!r.climate.running;
+        out.cabinC = keep(r.climate.cabinC, out.cabinC);
+        out.preheatTargetC = keep(r.climate.targetC, out.preheatTargetC);
+        out.heaters = r.climate.running ? (r.climate.heaters || []).join(', ') : ''; // off = no heaters
+      }
+    } catch (e) {
+      this.error('Toyota extra fields not computed (battery % still OK):', e.message);
+    }
+    return out;
+  }
+
+  // _isCharging - true only when the car's own word says it is charging now (not complete / stopped / waiting)
+  _isCharging(st) {
+    const s = String(st || '').toLowerCase();                    // e.g. "charging", "none"
+    return /charging/.test(s) && !/(complete|finish|stop|not|none|wait|pause|schedul|end)/.test(s);
+  }
+
+  // _chargeText - capability "Charging status": the car's own word, plus time to full while it reports minutes
+  _chargeText(g) {
+    const st = g && g.chargingStatus ? String(g.chargingStatus) : ''; // e.g. "none"
+    const m = g && Number.isFinite(Number(g.remainingMin)) ? Math.round(Number(g.remainingMin)) : 0; // minutes to full
+    if (!st) return '';
+    if (m <= 0 || /^none$/i.test(st)) return st;
+    const h = Math.floor(m / 60);                                // whole hours
+    return st + ' - ' + (h ? h + ' h ' : '') + (m % 60) + ' min to full';
+  }
+
+  // ------------------------------------------------------------------------
+  // _show - set the capabilities from one good read (unknown = empty); never throws
+  // ------------------------------------------------------------------------
+  async _show(g) {
+    const n = (v, d) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Math.round(Number(v) * 10 ** d) / 10 ** d); // number or null, d decimals
+    const b = (v) => (v === true || v === false ? v : null);     // yes / no or null
+    const vals = {
+      measure_battery: n(g.batteryPct, 0),                       // %
+      toyota_range: n(g.rangeKm, 0),                             // km
+      toyota_charging: this._isCharging(g.chargingStatus),       // yes / no
+      toyota_charge_info: this._chargeText(g) || null,           // car's word + time to full
+      toyota_odometer: n(g.odometerKm, 0),                       // km
+      toyota_km_today: n(g.kmToday, 1),                          // km
+      toyota_at_home: b(g.atHome),                               // yes / no
+      toyota_home_distance: n(g.homeKm, 1),                      // km
+      toyota_preheat: b(g.preheatRunning),                       // yes / no
+      toyota_cabin_temperature: n(g.cabinC, 1),                  // °C
+      toyota_preheat_target: n(g.preheatTargetC, 1),             // °C
+      toyota_heaters: g.preheatRunning ? (g.heaters || this.homey.__('read.none')) : null, // text while pre-heat runs
+      toyota_car_reported: this._when(g.carAt),                  // "29 Nov 21:40"
+      toyota_read_status: String(g.readStatus || ''),            // "OK HH:MM"
+    };
+    for (const cap of Object.keys(vals)) {
+      if (!this.hasCapability(cap)) continue;
+      if (vals[cap] === null && this.getCapabilityValue(cap) === null) continue; // nothing new
+      await this.setCapabilityValue(cap, vals[cap]).catch((e) => this.error('capability', cap, e.message));
+    }
+  }
+
+  // _fire - trigger "Car data was read" (unknown = 0 / false / ''); never throws
+  _fire(g, ok) {
+    try {
+      const n = (v, d) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? 0 : Math.round(Number(v) * 10 ** d) / 10 ** d); // number token, d decimals
+      const tokens = {
+        battery: n(g.batteryPct, 0),                             // %
+        range_km: n(g.rangeKm, 0),                               // km
+        odometer_km: n(g.odometerKm, 0),                         // km
+        km_today: n(g.kmToday, 1),                               // km
+        home_km: n(g.homeKm, 1),                                 // km
+        at_home: g.atHome === true,                              // yes / no
+        charging: this._isCharging(g.chargingStatus),            // yes / no
+        charging_status: this._chargeText(g),                    // car's word + time to full
+        cabin_c: n(g.cabinC, 1),                                 // °C
+        preheat_target_c: n(g.preheatTargetC, 1),                // °C
+        preheat_running: g.preheatRunning === true,              // yes / no
+        heaters: String(g.heaters || ''),                        // text
+        read_status: String(g.readStatus || ''),                 // OK HH:MM / Failed HH:MM - reason
+        read_ok: ok === true,                                    // this read succeeded
+        location_known: Number.isFinite(g.homeKm) && g.homeKm !== null, // false = leave location fields alone
+      };
+      if (this.driver.readTrigger) this.driver.readTrigger.trigger(this, tokens).catch((e) => this.error('Toyota trigger failed:', e.message));
+    } catch (e) {
+      this.error('Toyota trigger not fired:', e.message);
+    }
+  }
+}
+
+module.exports = ToyotaCarDevice;

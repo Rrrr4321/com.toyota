@@ -1,0 +1,10 @@
+{
+  "type": "number",
+  "title": { "en": "Odometer" },
+  "units": { "en": "km" },
+  "decimals": 0,
+  "getable": true,
+  "setable": false,
+  "uiComponent": "sensor",
+  "insights": true
+}

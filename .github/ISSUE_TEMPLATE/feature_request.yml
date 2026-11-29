@@ -1,0 +1,19 @@
+name: Idea or wish
+description: Suggest a new value, flow card or improvement
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like the app to do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What would you use it for?
+      description: For example the Flow you have in mind.
+  - type: input
+    id: car
+    attributes:
+      label: Car model and year

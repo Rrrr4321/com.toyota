@@ -1,0 +1,24 @@
+{
+  "pair": {
+    "no_cars": "No car was found on this MyToyota account. Add the car in the MyToyota phone app first."
+  },
+  "read": {
+    "busy": "A read is already running",
+    "failed_at": "Failed __time__ - __why__",
+    "none": "none"
+  },
+  "why": {
+    "login": "login refused",
+    "denied": "data refused",
+    "net": "no answer",
+    "http": "server error",
+    "data": "unexpected answer",
+    "auth": "login step failed",
+    "other": "failed"
+  },
+  "warn": {
+    "login": "MyToyota refused the login. Reading is paused so your account is not locked. Check the e-mail and password in the device settings.",
+    "denied": "MyToyota accepted the login but refused the car data. Check in the MyToyota phone app that the car's connected services are active. Next try in 12 hours.",
+    "backoff": "The Toyota cloud could not be read several times in a row (__why__). Trying again every hour."
+  }
+}
