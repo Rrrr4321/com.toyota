@@ -1,7 +1,7 @@
 {
   "_comment": "This file is generated. Please edit .homeycompose/app.json instead.",
   "id": "com.toyota",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "compatibility": ">=12.0.0",
   "sdk": 3,
   "runtime": "nodejs",
@@ -493,6 +493,87 @@
     ],
     "actions": [
       {
+        "id": "preheat_start",
+        "title": {
+          "en": "Start pre-heat"
+        },
+        "titleFormatted": {
+          "en": "Start pre-heat at [[temperature]] °C for [[minutes]]"
+        },
+        "hint": {
+          "en": "Sends a command to the car, which wakes it up (this uses the car's small 12 V battery). The app allows one start per 10 minutes and a daily maximum (device settings), and no start below the lowest battery % unless the car is charging. The car can still refuse, for example when a door is unlocked or open. The result shows in Pre-heat within about a minute."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=car"
+          },
+          {
+            "name": "temperature",
+            "type": "number",
+            "min": 16,
+            "max": 30,
+            "step": 0.5,
+            "placeholder": {
+              "en": "21"
+            },
+            "title": {
+              "en": "Temperature °C"
+            }
+          },
+          {
+            "name": "minutes",
+            "type": "dropdown",
+            "title": {
+              "en": "Minutes"
+            },
+            "values": [
+              {
+                "id": "0",
+                "label": {
+                  "en": "the car's own setting"
+                }
+              },
+              {
+                "id": "10",
+                "label": {
+                  "en": "10 minutes"
+                }
+              },
+              {
+                "id": "20",
+                "label": {
+                  "en": "20 minutes"
+                }
+              },
+              {
+                "id": "30",
+                "label": {
+                  "en": "30 minutes"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "preheat_stop",
+        "title": {
+          "en": "Stop pre-heat"
+        },
+        "hint": {
+          "en": "Sends a stop command to the car (this wakes it up). At most one stop per 30 seconds."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=car"
+          }
+        ]
+      },
+      {
         "id": "read_now",
         "title": {
           "en": "Read the car now"
@@ -686,6 +767,43 @@
                 "en": "VIN"
               },
               "value": ""
+            }
+          ]
+        },
+        {
+          "type": "group",
+          "label": {
+            "en": "Pre-heat"
+          },
+          "children": [
+            {
+              "id": "preheat_daily_max",
+              "type": "number",
+              "label": {
+                "en": "Pre-heat starts per day"
+              },
+              "value": 4,
+              "min": 1,
+              "max": 10,
+              "hint": {
+                "en": "Each start wakes the car and uses a little of its 12 V battery. The app refuses more starts than this per day."
+              }
+            },
+            {
+              "id": "preheat_min_battery",
+              "type": "number",
+              "label": {
+                "en": "Lowest battery for pre-heat"
+              },
+              "value": 20,
+              "min": 0,
+              "max": 50,
+              "units": {
+                "en": "%"
+              },
+              "hint": {
+                "en": "Below this battery level the app does not start pre-heat, unless the car is charging. 0 = no limit."
+              }
             }
           ]
         }

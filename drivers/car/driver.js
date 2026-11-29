@@ -1,11 +1,12 @@
-// Toyota (com.toyota) - drivers/car/driver.js - pairing + flow cards - v1.1.0 - 2026-11-29 15:00
+// Toyota (com.toyota) - drivers/car/driver.js - pairing + flow cards - v1.2.0 - 2026-11-29 17:15
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: the "Car" devices of this app (one device per car on a MyToyota Europe account).
 // - Pairing (v1.1: an intro page first - read only, no wake-ups, login stays on the Homey):
 //   MyToyota e-mail + password (login_credentials) -> list of the cars on the account -> add.
 //   The login is checked once; a refused login is shown to the person and never retried by itself.
-// - Flow cards: conditions "at home" / "charging" / "pre-heat running" / "locked" (v1.1), action "Read the car now",
+// - Flow cards: conditions "at home" / "charging" / "pre-heat running" / "locked" (v1.1), actions "Start pre-heat" /
+//   "Stop pre-heat" (v1.2, device.preheatCommand - wakes the car, guarded there), action "Read the car now",
 //   device triggers "Car data was read" and "Reading the car failed" (fired by device.js).
 // ------------------------------------------------------------------------
 // Arguments:
@@ -15,6 +16,7 @@
 // - v1.0.0 (29 Nov 2026 02:00, job "Toyota app for the Homey App Store"): first store version.
 // - v1.1.0 (29 Nov 2026 15:00, job "Toyota app 1.1", Rene V1): + condition "The car is locked"; pair intro page
 //   (drivers/car/pair/intro.html, no code here).
+// - v1.2.0 (29 Nov 2026 17:15, job "Toyota app 1.2"): + actions preheat_start (temperature, minutes) / preheat_stop.
 // ------------------------------------------------------------------------
 // User Config:
 // (none)
@@ -38,6 +40,11 @@ class ToyotaCarDriver extends Homey.Driver {
       .registerRunListener(async ({ device }) => device.getCapabilityValue('toyota_preheat') === true);
     this.homey.flow.getConditionCard('is_locked')             // v1.1: car's last reported lock state
       .registerRunListener(async ({ device }) => device.getCapabilityValue('toyota_locked') === true);
+    this.homey.flow.getActionCard('preheat_start')             // v1.2: wakes the car - guards in device.js
+      .registerRunListener(async ({ device, temperature, minutes }) => device.preheatCommand('start',
+        { tempC: Number(temperature), minutes: Number(minutes) || 0 }));
+    this.homey.flow.getActionCard('preheat_stop')              // v1.2: wakes the car
+      .registerRunListener(async ({ device }) => device.preheatCommand('stop', {}));
     this.homey.flow.getActionCard('read_now')
       .registerRunListener(async ({ device }) => {
         const r = await device.manualRead();                     // one read now

@@ -92,5 +92,42 @@
         "value": ""
       }
     ]
+  },
+  {
+    "type": "group",
+    "label": {
+      "en": "Pre-heat"
+    },
+    "children": [
+      {
+        "id": "preheat_daily_max",
+        "type": "number",
+        "label": {
+          "en": "Pre-heat starts per day"
+        },
+        "value": 4,
+        "min": 1,
+        "max": 10,
+        "hint": {
+          "en": "Each start wakes the car and uses a little of its 12 V battery. The app refuses more starts than this per day."
+        }
+      },
+      {
+        "id": "preheat_min_battery",
+        "type": "number",
+        "label": {
+          "en": "Lowest battery for pre-heat"
+        },
+        "value": 20,
+        "min": 0,
+        "max": 50,
+        "units": {
+          "en": "%"
+        },
+        "hint": {
+          "en": "Below this battery level the app does not start pre-heat, unless the car is charging. 0 = no limit."
+        }
+      }
+    ]
   }
 ]

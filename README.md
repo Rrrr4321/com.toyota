@@ -29,23 +29,24 @@ last reported, and the result of the last read.
 - **And:** The car is / is not at home - The car is / is not charging - Pre-heat is / is not running.
 - **Then:** Read the car now.
 
-## Why read only? (your car's 12 V battery)
+## Reading never wakes the car (your car's 12 V battery)
 Every electric car also has a small 12 V battery that powers its electronics. When an app asks the Toyota cloud
 to *refresh* the car or to send a command (pre-heat, start charging, lock), the cloud wakes the car up, and each
 wake-up uses power from that 12 V battery. Users of other Toyota integrations have reported a flat 12 V battery
 after frequent wake-ups (pytoyoda issue 475) - and a flat 12 V battery can leave the car unable to start.
 
-This app therefore never wakes the car. It only reads the last report the car sent by itself, at most every
-15 minutes. The values can be a little behind (the car reports when it parks, charges or is used), but the
-12 V battery is left alone.
+This app therefore never wakes the car to read it. It reads the last report the car sent by itself (full read at
+most every 15 minutes, locks and pre-heat state every minute). The car reports a lock change or a pre-heat start
+within seconds (tested on a bZ4X, 29 Nov 2026), so these show within about a minute.
 
-Commands such as pre-heat are possible in a later version, but only after testing on a real car and only when
-there is interest - tell us in the forum topic if you would use them. Please do not use other tools to force
-frequent refreshes of your car.
+The only command is **pre-heat start / stop** (since 1.2), sent only when one of your Flows asks for it. Each command
+wakes the car once, so the app limits it: one start per 10 minutes, a daily maximum (device setting, default 4) and
+no start below a battery level you choose (default 20 %) unless the car is charging. Please do not use other tools to
+force frequent refreshes of your car.
 
-## Read only, and safe for your account
-- The app only **reads** the last report your car sent to the Toyota cloud. It never wakes the car, never sends a
-  command and never changes anything in the car (the code allows only five read-only addresses).
+## Safe for your car and your account
+- Reading uses only the last report your car sent to the Toyota cloud and never wakes the car. The code allows a
+  fixed list of read addresses and ONE command address (pre-heat); it never refreshes, locks, unlocks or charges.
 - If MyToyota refuses the login, the app stops trying until you change the e-mail or password in the device
   settings (or use *Read the car now*), so Toyota does not lock your account.
 - If Toyota accepts the login but refuses the car data, the app waits 12 hours. After 3 other failures in a row it

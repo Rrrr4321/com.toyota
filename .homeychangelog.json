@@ -1,4 +1,7 @@
 {
+  "1.2.0": {
+    "en": "New: start and stop pre-heat from a Flow (with limits that protect the car's 12 V battery), and the pre-heat state now updates within about a minute."
+  },
   "1.1.1": {
     "en": "Door lock status, open doors / windows and their flow cards, with a fast lock check every minute (setting). Read from the car's last report - the car is never woken up. New intro page before the login."
   },

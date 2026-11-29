@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - test/desk-test.js - desk test with a fake Homey + fake Toyota cloud - v1.1.1 - 2026-11-29 16:45
+// Toyota (com.toyota) - test/desk-test.js - desk test with a fake Homey + fake Toyota cloud - v1.2.0 - 2026-11-29 17:15
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: drivers/car (driver.js + device.js) + lib/toyota.js on the desk (no network, no Homey).
@@ -15,6 +15,8 @@
 //   car without vehicle status = no call, answer without doors = lock unknown).
 // - v1.1.1 (29 Nov 2026 16:45, Rene L1): section 14 fast lock check (due / not due, token renewal without password,
 //   no token = no call, 429 slows + warns, car without doors, login block, setting 5 min).
+// - v1.2.0 (29 Nov 2026 17:15, job "Toyota app 1.2"): fake climate-settings + POST climate-control; 14b = 2 GETs
+//   (doors + pre-heat); section 15 pre-heat command + guards; every POST to the data host is a COMMAND_PATH.
 // ------------------------------------------------------------------------
 // User Config:
 const HOME = { lat: 52.0, lon: 5.0 };     // fake Homey location (target: fake geolocation)
@@ -40,13 +42,14 @@ const origLoad = Module._load;               // real loader
 Module._load = function (req, ...rest) { return req === 'homey' ? { App: FakeBase, Driver: FakeBase, Device: FakeBase } : origLoad.call(this, req, ...rest); };
 const Driver = require('../drivers/car/driver.js');  // driver under test
 const Device = require('../drivers/car/device.js');  // device under test
-const { DATA_PATHS, createToyota } = require('../lib/toyota');
+const { DATA_PATHS, COMMAND_PATHS, createToyota } = require('../lib/toyota');
 const EN = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'locales', 'en.json'), 'utf8')); // English texts
 
 // ---- fake Toyota cloud -------------------------------------------------
 const cloud = { pass: 'pw1', odo: 1000, lat: HOME.lat, lon: HOME.lon, dataStatus: 200, net: false, charging: 'charging', climate: 'stopped', calls: [], pwSends: 0,
   status: { doors: { driver: { lockStatus: { status: 'locked' }, openStatus: { status: 'close' } }, passenger: { lockStatus: { status: 'locked' } }, hood: { openStatus: { status: 'close' } } },
-    windows: { driver: { status: 'close' } }, lastUpdateTimestamp: '2026-11-28T20:00:00Z' }, noStatusCar: false, statusHttp: 200 }; // v1.1 fake vehicle status (+ v1.1.1 HTTP code)
+    windows: { driver: { status: 'close' } }, lastUpdateTimestamp: '2026-11-28T20:00:00Z' }, noStatusCar: false, statusHttp: 200, // v1.1 fake vehicle status (+ v1.1.1 HTTP code)
+  phCode: '000000', phBodies: [], phSettings: { duration: 10, temperature: { value: 22, unit: 'C' }, seatOptions: { driverSeat: 'high' }, heatingOptions: { frontDefroster: 'on' } } }; // v1.2
 // jwt - an id_token with a uuid claim
 function jwt() { return 'x.' + Buffer.from(JSON.stringify({ uuid: 'U1' })).toString('base64') + '.y'; }
 // request - same shape as lib httpsRequest
@@ -66,7 +69,10 @@ async function request(o) {
   }
   if (u.pathname.endsWith('/authorize')) return { status: 302, headers: { location: 'com.toyota.oneapp:/oauth2Callback?code=C1' }, text: '' };
   if (u.pathname.endsWith('/access_token')) return { status: 200, headers: {}, text: JSON.stringify({ access_token: 'A', refresh_token: 'R', id_token: jwt(), expires_in: 3600 }) };
+  if (o.method === 'POST' && u.pathname === '/v2/remote/climate-control') { cloud.phBodies.push(JSON.parse(o.body)); // v1.2 command
+    return { status: 200, headers: {}, text: JSON.stringify({ payload: { returnCode: cloud.phCode, appRequestNo: 'R1' } }) }; }
   assert.strictEqual(o.method, 'GET', 'data call must be GET');
+  if (u.pathname === '/v1/vehicle/climate-settings') return { status: 200, headers: {}, text: JSON.stringify({ payload: cloud.phSettings }) }; // v1.2
   if (u.pathname === '/v2/vehicle/guid') return { status: 200, headers: {}, text: JSON.stringify({ payload: [{ vin: 'VIN1', nickName: 'Silver', modelName: 'bZ4X', evVehicle: true }, { vin: 'VIN2', modelName: 'C-HR+', extendedCapabilities: { vehicleStatus: !cloud.noStatusCar } }] }) };
   if (u.pathname === '/v1/vehicle/electric/status') {
     if (cloud.dataStatus !== 200) return { status: cloud.dataStatus, headers: {}, text: '{}' };
@@ -360,7 +366,7 @@ async function makeDevice(homey, driver, paired) {
   check('14a not due within 1 min: no call', () => assert.strictEqual(zc(), c14));
   Z.store.quickAt = Date.now() - 61000; const s14 = zStatus(); c14 = zc();
   Z.d.maybeRead('timer'); await tick(20);
-  check('14b due: ONE status GET only, Locked / Open updated', () => { assert.strictEqual(zc() - c14, 1); assert.strictEqual(zStatus() - s14, 1);
+  check('14b due: 2 GETs (doors + pre-heat), Locked / Open updated', () => { assert.strictEqual(zc() - c14, 2); assert.strictEqual(zStatus() - s14, 1);
     assert.strictEqual(Z.caps.toyota_locked, false); assert.strictEqual(Z.caps.toyota_open, 'passenger window'); assert.strictEqual(Z.store.good.locked, false); });
   Z.store.quickAt = Date.now() - 61000; Z.store.tokens.expMs = Date.now() - 1000; const p14 = cloud.pwSends;
   Z.d.maybeRead('timer'); await tick(20);
@@ -391,6 +397,50 @@ async function makeDevice(homey, driver, paired) {
   Z.d.maybeRead('timer'); await tick(20);
   check('14i back-off after failures: no lock check', () => assert.strictEqual(zc(), c14));
   check('14j only allowed GET data paths', () => cloud.calls.filter((c) => c.startsWith('GET /v')).forEach((c) => assert.ok(DATA_PATHS.includes(c.slice(4)), c)));
+
+  // 15 - v1.2 pre-heat start / stop + guards
+  Z.settings.lock_interval = 1; Z.store.fails = 0; Z.store.slowUntil = 0; cloud.statusHttp = 200;
+  Z.store.good.batteryPct = 64; Z.store.good.chargingStatus = 'none';
+  const ph = async (cmd, o) => { try { await Z.d.preheatCommand(cmd, o); return 'ok'; } catch (e) { return e.message; } }; // result text
+  let r15 = await ph('start', { tempC: 21, minutes: 0 });
+  let b15 = cloud.phBodies[cloud.phBodies.length - 1] || {};
+  check('15a start accepted, car settings kept, our temperature, never save', () => { assert.strictEqual(r15, 'ok'); assert.strictEqual(b15.command, 'start');
+    assert.deepStrictEqual(b15.temperature, { value: 21, unit: 'C' }); assert.strictEqual(b15.duration, 10); assert.strictEqual(b15.saveSettings, false);
+    assert.deepStrictEqual(b15.seatOptions, { driverSeat: 'high' }); assert.strictEqual(Z.store.quickAt, 0); assert.strictEqual(Z.store.phDay.starts, 1); });
+  const n15 = cloud.phBodies.length;
+  r15 = await ph('start', { tempC: 21, minutes: 20 });
+  check('15b second start within 10 min refused, nothing sent', () => { assert.strictEqual(r15, EN.ph.gap); assert.strictEqual(cloud.phBodies.length, n15); });
+  Z.store.phStartAt = 0; Z.store.phDay.starts = 4;
+  r15 = await ph('start', { tempC: 21, minutes: 20 });
+  check('15c daily maximum (4) refused', () => { assert.ok(r15.includes('4 times'), r15); assert.strictEqual(cloud.phBodies.length, n15); });
+  Z.store.phDay.starts = 1; Z.store.good.batteryPct = 15;
+  r15 = await ph('start', { tempC: 21, minutes: 20 });
+  check('15d battery 15 % not charging refused', () => { assert.ok(r15.includes('15 %'), r15); assert.strictEqual(cloud.phBodies.length, n15); });
+  Z.store.good.chargingStatus = 'charging';
+  r15 = await ph('start', { tempC: 21, minutes: 20 });
+  check('15d battery 15 % while charging allowed, 20 min sent', () => { assert.strictEqual(r15, 'ok'); assert.strictEqual(cloud.phBodies[cloud.phBodies.length - 1].duration, 20); });
+  Z.store.good.batteryPct = 64; Z.store.phStartAt = 0;
+  r15 = await ph('start', { tempC: 40, minutes: 0 });
+  check('15e temperature 40 refused', () => assert.ok(r15.includes('between 16 and 30'), r15));
+  cloud.phCode = '118003'; Z.store.phStartAt = 0;
+  r15 = await ph('start', { tempC: 21, minutes: 0 });
+  check('15f car refuses (code 118003) = error with the code', () => assert.ok(r15.includes('118003'), r15));
+  cloud.phCode = '000000';
+  r15 = await ph('stop', {});
+  const r15b = await ph('stop', {});
+  check('15g stop = only the command; second stop within 30 s refused', () => { assert.strictEqual(r15, 'ok'); assert.deepStrictEqual(cloud.phBodies[cloud.phBodies.length - 1], { command: 'stop' }); assert.strictEqual(r15b, EN.ph.wait); });
+  Z.store.block = Z.d._loginKey(); Z.store.phStartAt = 0; const n15h = cloud.phBodies.length;
+  r15 = await ph('start', { tempC: 21, minutes: 0 });
+  check('15h login blocked: refused, nothing sent', () => { assert.strictEqual(r15, EN.warn.login); assert.strictEqual(cloud.phBodies.length, n15h); });
+  Z.store.block = null; Z.store.phStartAt = 0; Z.store.tokens.expMs = Date.now() - 1000; const p15 = cloud.pwSends;
+  r15 = await ph('start', { tempC: 21, minutes: 0 });
+  check('15i old token: renewed without the password, start sent', () => { assert.strictEqual(r15, 'ok'); assert.strictEqual(cloud.pwSends, p15); });
+  cloud.climate = 'running'; Z.store.quickAt = 0;
+  Z.d.maybeRead('timer'); await tick(20);
+  check('15j 1-minute check shows pre-heat running + cabin', () => { assert.strictEqual(Z.caps.toyota_preheat, true); assert.strictEqual(Z.caps.toyota_cabin_temperature, 12); });
+  cloud.climate = 'stopped';
+  check('15k every POST to the data host is a command path', () => cloud.calls.filter((c) => c.startsWith('POST /v')).forEach((c) => assert.ok(COMMAND_PATHS.includes(c.slice(5)), c)));
+  check('15k only allowed GET data paths', () => cloud.calls.filter((c) => c.startsWith('GET /v')).forEach((c) => assert.ok(DATA_PATHS.includes(c.slice(4)), c)));
 
   console.log('passed', passed, 'failed', failed);
   process.exit(failed ? 1 : 0);

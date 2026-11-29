@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - drivers/car/device.js - one car, READ ONLY - v1.1.1 - 2026-11-29 16:45
+// Toyota (com.toyota) - drivers/car/device.js - one car, read + pre-heat - v1.2.0 - 2026-11-29 17:15
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: one Toyota (by VIN) through the MyToyota Europe cloud (lib/toyota.js, read only, never wakes the car).
@@ -13,6 +13,11 @@
 //   small cached read of the doors only (lib readDoors: no wake, never a password login). Skipped while a login is
 //   blocked, during a 12 h wait or back-off, while a read runs, and for a car without door status. Toyota answering
 //   "too many requests" = lock check slowed to every 60 min + device warning, back to normal after 60 min.
+// - v1.2 pre-heat: flow actions "Start pre-heat" / "Stop pre-heat" (lib preheat = the ONLY call that wakes the car).
+//   Guards (12 V battery + account): start at most once per 10 min and "Pre-heat starts per day" (setting, default 4);
+//   no start below "Lowest battery for pre-heat" (setting, default 20 %) unless charging; stop at most once per 30 s;
+//   never while a login is blocked or during a 12 h wait. The fast check now also reads the pre-heat state, so the
+//   result shows within about a minute (and a pre-heat started in the MyToyota app too).
 // - Device trigger "Car data was read" after every read; on a failed read it brings the last known values with
 //   the reason in "Last read", plus trigger "Reading the car failed". Before the first good read a failure fires
 //   only "Reading the car failed" (never 0 % to a flow).
@@ -24,10 +29,12 @@
 // ------------------------------------------------------------------------
 // Arguments:
 // - Device settings: username (e-mail), password, interval (min), lock_interval (min, v1.1.1), home_radius (m),
-//   vin (label, set at pairing).
+//   vin (label, set at pairing); v1.2: preheat_daily_max (starts per local day), preheat_min_battery (%).
 // - Device data: { id: VIN }. Device store (internal): pairTokens (from pairing, used once), tokens, tokensKey,
-//   salt, block, deniedUntil, fails, triedAt, last, good, day; v1.1.1: quickAt, slowUntil, slowWarned, noDoors.
+//   salt, block, deniedUntil, fails, triedAt, last, good, day; v1.1.1: quickAt, slowUntil, slowWarned, noDoors;
+//   v1.2: phDay { day, starts }, phStartAt, phStopAt (pre-heat guards).
 // - manualRead() - flow action "Read the car now": clears a login block / 12 h wait, reads once, returns the result.
+// - preheatCommand(cmd, { tempC, minutes }) - v1.2 flow actions: cmd 'start' / 'stop'; throws Error(reason) when refused.
 // ------------------------------------------------------------------------
 // Version Review:
 // - v1.0.0 (29 Nov 2026 02:00, job "Toyota app for the Homey App Store"): first store version. Read logic,
@@ -46,6 +53,9 @@
 // - v1.1.1 (29 Nov 2026 16:45, job "Toyota app 1.1", Rene L1: "up to 15 min late is unacceptable"): fast lock check
 //   (_maybeQuick / quickRead) every lock_interval minutes; only Locked / Open change, no "Car data was read" trigger
 //   (the capability cards "The car was locked / unlocked" and "Open doors / windows changed" fire by themselves).
+// - v1.2.0 (29 Nov 2026 17:15, job "Toyota app 1.2", Rene: pre-heat was decided, a forum user asked for it):
+//   preheatCommand + guards (PREHEAT), quickRead also takes the pre-heat state (r.climate) and sets the capabilities
+//   through _show (same rules as a full read); a command clears quickAt so the next tick checks within a minute.
 // ------------------------------------------------------------------------
 // User Config:
 // TOYOTA - target: this car via the MyToyota Europe cloud (READ ONLY)
@@ -61,6 +71,14 @@ const TOYOTA = {
   lockMinDefault: 1,          // v1.1.1: fast lock check every 1 min unless the setting says otherwise (1-15)
   lockSlowMs: 60 * 60000,     // v1.1.1: Toyota said "too many requests" -> lock check at most every 60 min, for 60 min
   tickSlackMs: 5000,          // v1.1.1: a tick a few seconds early still counts as due (timer drift)
+};
+// PREHEAT - target: this car's pre-heat commands (each one WAKES THE CAR - 12 V battery), v1.2
+const PREHEAT = {
+  startGapMs: 10 * 60000,     // at most one start per 10 min (a Flow may fire often)
+  stopGapMs: 30000,           // at most one stop per 30 s
+  dailyDefault: 4,            // starts per local day unless the setting says otherwise (1-10)
+  minBatteryDefault: 20,      // no start below this battery % unless charging (setting 0-50)
+  tempMin: 16, tempMax: 30,   // accepted target °C (Toyota's own range is about 16-30)
 };
 // NEW_CAPS - target: capabilities added after 1.0 - added to older devices at start (v1.1)
 const NEW_CAPS = ['toyota_locked', 'toyota_open'];
@@ -338,16 +356,22 @@ class ToyotaCarDevice extends Homey.Device {
         password: String(this.getSetting('password') || ''), vin: this.getData().id,
         tokens: this._get('tokens', null), request: this.request }); // request = desk-test fake
       try {
-        const r = await client.readDoors();                      // 1 GET (+ token renewal), never a login
-        if (r.doors) {
-          const good = this._get('good', null);                  // last good full read
-          if (good) {
+        const r = await client.readDoors();                      // 2 GETs (+ token renewal), never a login
+        const good = this._get('good', null);                    // last good full read
+        if (good && (r.doors || r.climate)) {
+          if (r.doors) {
             if (r.doors.locked === true || r.doors.locked === false) good.locked = r.doors.locked;
             good.openText = (r.doors.open || []).length ? r.doors.open.join(', ') : this.homey.__('read.closed');
-            await this._set('good', good);
-            if (r.doors.locked === true || r.doors.locked === false) await this.setCapabilityValue('toyota_locked', r.doors.locked).catch((e) => this.error('capability toyota_locked', e.message));
-            await this.setCapabilityValue('toyota_open', good.openText).catch((e) => this.error('capability toyota_open', e.message));
           }
+          if (r.climate) {                                       // v1.2: pre-heat state, same rules as _carStats
+            good.preheatRunning = !!r.climate.running;
+            const num = (v, o) => (v !== null && v !== undefined && Number.isFinite(Number(v)) ? Number(v) : o); // new number or old
+            good.cabinC = num(r.climate.cabinC, good.cabinC);
+            good.preheatTargetC = num(r.climate.targetC, good.preheatTargetC);
+            good.heaters = r.climate.running ? (r.climate.heaters || []).join(', ') : '';
+          }
+          await this._set('good', good);
+          await this._show(good);                                // v1.2: all capabilities from the updated values
         }
         if (this._get('slowWarned', false)) {                    // our own "too many requests" warning: clear it
           await this._set('slowWarned', false);
@@ -366,6 +390,73 @@ class ToyotaCarDevice extends Homey.Device {
         this.log('Toyota lock check skipped/failed (' + (e.code || '?') + '):', e.message);
       }
     } finally {
+      this.busy = false;
+    }
+  }
+
+  // ------------------------------------------------------------------------
+  // _phNum - v1.2: a pre-heat setting as a number within [lo, hi], else dflt
+  // ------------------------------------------------------------------------
+  _phNum(key, lo, hi, dflt) {
+    const v = Number(this.getSetting(key));                      // setting value
+    return Number.isFinite(v) && v >= lo && v <= hi ? v : dflt;
+  }
+
+  // ------------------------------------------------------------------------
+  // preheatCommand - v1.2 flow actions "Start pre-heat" / "Stop pre-heat". WAKES THE CAR. Checks the guards
+  // (PREHEAT + settings), sends ONE command, counts it, asks for a fast check. Throws Error(reason) when refused.
+  // ------------------------------------------------------------------------
+  async preheatCommand(cmd, opts) {
+    const stop = cmd === 'stop';                                 // stop or start
+    if (this.settingsChanging || !this.getSetting('username') || !this.getSetting('password')) throw new Error(this.homey.__('ph.nologin'));
+    const block = this._get('block', null);                      // refused login fingerprint
+    if (block && block === this._loginKey()) throw new Error(this.homey.__('warn.login'));
+    if (Date.now() < Number(this._get('deniedUntil', 0))) throw new Error(this.homey.__('warn.denied'));
+    const now = Date.now();                                      // ms
+    if (stop) {
+      const since = now - Number(this._get('phStopAt', 0));      // ms since the last stop
+      if (since >= 0 && since < PREHEAT.stopGapMs) throw new Error(this.homey.__('ph.wait'));
+    } else {
+      const t = Number(opts && opts.tempC);                      // chosen °C
+      if (!Number.isFinite(t) || t < PREHEAT.tempMin || t > PREHEAT.tempMax) throw new Error(this.homey.__('ph.temp', { min: PREHEAT.tempMin, max: PREHEAT.tempMax }));
+      const since = now - Number(this._get('phStartAt', 0));     // ms since the last start
+      if (since >= 0 && since < PREHEAT.startGapMs) throw new Error(this.homey.__('ph.gap'));
+      const today = this._day(now);                              // local date
+      const d = this._get('phDay', null);                        // { day, starts }
+      const starts = d && d.day === today ? Number(d.starts) || 0 : 0; // starts today so far
+      const max = this._phNum('preheat_daily_max', 1, 10, PREHEAT.dailyDefault); // setting
+      if (starts >= max) throw new Error(this.homey.__('ph.daily', { max }));
+      const g = this._get('good', null);                         // last good read (battery, charging)
+      const minPct = this._phNum('preheat_min_battery', 0, 50, PREHEAT.minBatteryDefault); // setting
+      const pct = g ? Number(g.batteryPct) : NaN;                // last known battery %
+      if (Number.isFinite(pct) && pct < minPct && !this._isCharging(g.chargingStatus)) throw new Error(this.homey.__('ph.battery', { pct: Math.round(pct), min: minPct }));
+    }
+    if (this.busy) throw new Error(this.homey.__('read.busy'));
+    const key = this._loginKey();                                // login the tokens belong to
+    if (this._get('tokensKey', null) !== key) throw new Error(this.homey.__('ph.nologin'));
+    this.busy = true;                                            // shared with read / quickRead: one token user at a time
+    let client = null;                                           // MyToyota client
+    try {
+      if (stop) await this._set('phStopAt', now);                // counted before sending (a time-out still counts)
+      else {
+        await this._set('phStartAt', now);
+        const today = this._day(now);                            // local date
+        const d = this._get('phDay', null);                      // { day, starts }
+        await this._set('phDay', { day: today, starts: (d && d.day === today ? Number(d.starts) || 0 : 0) + 1 });
+      }
+      client = createToyota({ username: String(this.getSetting('username') || '').trim(),
+        password: String(this.getSetting('password') || ''), vin: this.getData().id,
+        tokens: this._get('tokens', null), request: this.request }); // request = desk-test fake
+      const r = await client.preheat(stop ? 'stop' : 'start', opts || {}); // ONE command (wakes the car)
+      this.log('Toyota pre-heat ' + (stop ? 'stop' : 'start') + ' accepted (request ' + (r.requestNo || '?') + ')');
+      await this._set('quickAt', 0);                             // next tick (within a minute) reads the result
+      return true;
+    } catch (e) {
+      this.error('Toyota pre-heat ' + (stop ? 'stop' : 'start') + ' failed (' + (e.code || '?') + '):', e.message);
+      if (e.code === 'rate') { await this._set('slowUntil', Date.now() + TOYOTA.lockSlowMs); await this._set('slowWarned', true); this.setWarning(this.homey.__('warn.slow')).catch(() => {}); }
+      throw new Error(e.code === 'skip' || e.code === 'unauth' ? this.homey.__('ph.nologin') : e.message);
+    } finally {
+      if (client && this._get('tokensKey', null) === key) await this._set('tokens', client.tokens()); // renewed tokens kept
       this.busy = false;
     }
   }
