@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - drivers/car/driver.js - pairing + flow cards - v1.1.0 - 2026-11-29 18:00
+// Toyota (com.toyota) - drivers/car/driver.js - pairing + flow cards - v1.1.0 - 2026-11-29 15:00
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: the "Car" devices of this app (one device per car on a MyToyota Europe account).
@@ -13,7 +13,7 @@
 // ------------------------------------------------------------------------
 // Version Review:
 // - v1.0.0 (29 Nov 2026 02:00, job "Toyota app for the Homey App Store"): first store version.
-// - v1.1.0 (29 Nov 2026 18:00, job "Toyota app 1.1", Rene V1): + condition "The car is locked"; pair intro page
+// - v1.1.0 (29 Nov 2026 15:00, job "Toyota app 1.1", Rene V1): + condition "The car is locked"; pair intro page
 //   (drivers/car/pair/intro.html, no code here).
 // ------------------------------------------------------------------------
 // User Config:

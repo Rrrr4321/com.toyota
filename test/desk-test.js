@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - test/desk-test.js - desk test with a fake Homey + fake Toyota cloud - v1.1.0 - 2026-11-29 18:00
+// Toyota (com.toyota) - test/desk-test.js - desk test with a fake Homey + fake Toyota cloud - v1.1.0 - 2026-11-29 15:00
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: drivers/car (driver.js + device.js) + lib/toyota.js on the desk (no network, no Homey).
@@ -11,7 +11,7 @@
 // Version Review:
 // - v1.0.0 (29 Nov 2026 03:00, job "Toyota app for the Homey App Store"): first version; fake cloud from the
 //   private courier app's desk test v1.0 (28 Nov 2026).
-// - v1.1.0 (29 Nov 2026 18:00, job "Toyota app 1.1"): fake /v1/vehicle/status + section 13 (locked / open,
+// - v1.1.0 (29 Nov 2026 15:00, job "Toyota app 1.1"): fake /v1/vehicle/status + section 13 (locked / open,
 //   car without vehicle status = no call, answer without doors = lock unknown).
 // ------------------------------------------------------------------------
 // User Config:

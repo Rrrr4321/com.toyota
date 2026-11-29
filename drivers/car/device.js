@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - drivers/car/device.js - one car, READ ONLY - v1.1.0 - 2026-11-29 18:00
+// Toyota (com.toyota) - drivers/car/device.js - one car, READ ONLY - v1.1.0 - 2026-11-29 15:00
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: one Toyota (by VIN) through the MyToyota Europe cloud (lib/toyota.js, read only, never wakes the car).
@@ -35,7 +35,7 @@
 //   old login is ignored; back-off never reads more often than the interval; login key computed before "busy".
 //   Same day (Rene: replace the courier app on its Homey): "Last read" as "✓ HH:MM" / "⚠️ HH:MM reason" and the en dash
 //   in the charging text, exactly as the courier app, so the flow it feeds shows the same texts.
-// - v1.1.0 (29 Nov 2026 18:00, job "Toyota app 1.1", Rene V1): + capabilities toyota_locked / toyota_open and
+// - v1.1.0 (29 Nov 2026 15:00, job "Toyota app 1.1", Rene V1): + capabilities toyota_locked / toyota_open and
 //   trigger tokens locked / lock_known / open (lock_known false = the car sent no lock state: a flow must not read
 //   locked=false as "unlocked"). Devices paired with 1.0.x get the two capabilities added in onInit.
 // ------------------------------------------------------------------------
