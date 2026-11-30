@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - drivers/car/driver.js - pairing + flow cards - v1.2.1 - 2026-11-29 18:30
+// Toyota (com.toyota) - drivers/car/driver.js - pairing + flow cards - v1.3.0 - 2026-11-30 13:30
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: the "Car" devices of this app (one device per car on a MyToyota Europe account).
@@ -8,6 +8,8 @@
 // - Flow cards: conditions "at home" / "charging" / "pre-heat running" / "locked" (v1.1), actions "Start pre-heat" /
 //   "Stop pre-heat" (v1.2, device.preheatCommand - wakes the car, guarded there), action "Read the car now",
 //   device triggers "Car data was read" and "Reading the car failed" (fired by device.js).
+// - v1.3: actions "Lock the car", "Unlock the car", "Send a command to the car" (list), "Charge now", "Set the car's
+//   next charge" (device.carCommand - wakes the car, guarded there); trigger "A car command finished".
 // ------------------------------------------------------------------------
 // Arguments:
 // - pair session handlers: 'login' ({ username, password }) -> true / Error; 'list_devices' -> device list
@@ -21,6 +23,8 @@
 //   refresh token could cancel each other's renewal); the others log in at their first read.
 // - v1.2.1 (29 Nov 2026 18:30, Rene D3 "much simpler"): "Start pre-heat" takes only the temperature; how long it runs
 //   and which heaters are used = the car's own settings. Timing / weather / at-home logic belongs in the user's Flow.
+// - v1.3.0 (30 Nov 2026 13:30, job "Toyota car commands", Rene: all possible write functions): + car command cards
+//   and trigger command_done (cmdTrigger).
 // ------------------------------------------------------------------------
 // User Config:
 // (none)
@@ -36,6 +40,7 @@ class ToyotaCarDriver extends Homey.Driver {
   async onInit() {
     this.readTrigger = this.homey.flow.getDeviceTriggerCard('car_read');       // every read
     this.failTrigger = this.homey.flow.getDeviceTriggerCard('read_failed');    // failed read
+    this.cmdTrigger = this.homey.flow.getDeviceTriggerCard('command_done');    // v1.3: every car command
     this.homey.flow.getConditionCard('is_at_home')
       .registerRunListener(async ({ device }) => device.getCapabilityValue('toyota_at_home') === true);
     this.homey.flow.getConditionCard('is_charging')
@@ -49,6 +54,17 @@ class ToyotaCarDriver extends Homey.Driver {
         { tempC: Number(temperature), minutes: 0 }));            // v1.2.1: minutes = the car's own setting
     this.homey.flow.getActionCard('preheat_stop')              // v1.2: wakes the car
       .registerRunListener(async ({ device }) => device.preheatCommand('stop', {}));
+    this.homey.flow.getActionCard('car_lock')                  // v1.3: wakes the car - guards in device.js
+      .registerRunListener(async ({ device }) => { await device.carCommand('lock', {}); return true; });
+    this.homey.flow.getActionCard('car_unlock')                // v1.3: only with the device setting "allow unlock"
+      .registerRunListener(async ({ device }) => { await device.carCommand('unlock', {}); return true; });
+    this.homey.flow.getActionCard('car_command')               // v1.3: one command from the list
+      .registerRunListener(async ({ device, command }) => { await device.carCommand(String(command && command.id ? command.id : command), {}); return true; });
+    this.homey.flow.getActionCard('charge_now')                // v1.3: only with the device setting "allow charging"
+      .registerRunListener(async ({ device }) => { await device.carCommand('charge_now', {}); return true; });
+    this.homey.flow.getActionCard('charge_timer')              // v1.3: the car's next charge time
+      .registerRunListener(async ({ device, day, type, start, end }) => { await device.carCommand('charge_timer',
+        { reservation: { day, chargeType: type, start, end } }); return true; });
     this.homey.flow.getActionCard('read_now')
       .registerRunListener(async ({ device }) => {
         const r = await device.manualRead();                     // one read now

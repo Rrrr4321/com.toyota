@@ -24,13 +24,54 @@
   },
   "ph": {
     "nologin": "No valid login yet - try again after the next read of the car.",
-    "wait": "A stop was sent less than 30 seconds ago.",
+    "wait": "A stop was sent less than __s__ seconds ago (device setting).",
     "temp": "Choose a temperature between __min__ and __max__ °C.",
-    "gap": "Pre-heat was started less than 10 minutes ago.",
+    "gap": "Pre-heat was started less than __min__ minutes ago (device setting).",
     "daily": "Pre-heat was already started __max__ times today (device setting).",
     "battery": "The battery is at __pct__ % (below __min__ %) and the car is not charging - pre-heat not started.",
     "notrunning": "Pre-heat is not running - nothing to stop.",
-    "stopdaily": "Pre-heat was already stopped __max__ times today.",
+    "stopdaily": "Pre-heat was already stopped __max__ times today (device setting).",
     "stale": "No recent read of the car - pre-heat not started. Try again after the next read."
+  },
+  "cmd": {
+    "unknown": "Unknown command.",
+    "gate": {
+      "allow_open": "__cmd__ is switched off: turn on 'Allow unlock and opening' in the device settings.",
+      "allow_engine": "__cmd__ is switched off: turn on 'Allow engine start' in the device settings.",
+      "allow_charge": "__cmd__ is switched off: turn on 'Allow charging commands' in the device settings."
+    },
+    "gap": "A command was sent less than __min__ minutes ago (device setting).",
+    "daily": "Already __max__ commands today (device setting).",
+    "securegap": "A lock / off command was sent less than __s__ seconds ago (device setting).",
+    "securedaily": "Already __max__ lock / off commands today (device setting).",
+    "stale": "No recent read of the car - command not sent. Try again after the next read.",
+    "battery": "The battery is at __pct__ % (below __min__ %) and the car is not charging - command not sent.",
+    "accepted": "__cmd__: accepted by Toyota (the car does not report this back).",
+    "confirmed": "__cmd__: confirmed by the car after __s__ s.",
+    "unconfirmed": "__cmd__: sent, but the car did not report the change within __s__ s.",
+    "name": {
+      "lock": "Lock the car",
+      "unlock": "Unlock the car",
+      "trunk_lock": "Lock the tailgate",
+      "trunk_unlock": "Unlock the tailgate",
+      "hazard_on": "Hazard lights on",
+      "hazard_off": "Hazard lights off",
+      "headlight_on": "Headlights on",
+      "headlight_off": "Headlights off",
+      "horn": "Sound the horn",
+      "buzzer": "Warning buzzer",
+      "find": "Find the car",
+      "ventilation": "Ventilation on",
+      "ac_settings": "Climate settings on",
+      "engine_start": "Start the engine",
+      "engine_stop": "Stop the engine",
+      "window_open": "Windows (power-window-on)",
+      "window_off": "Windows (power-window-off)",
+      "window_close": "Close the windows",
+      "charge_now": "Charge now",
+      "charge_timer": "Set the car's next charge"
+    },
+    "offfailed": "__cmd__ could not be sent automatically - check the car's lights. This warning stays until an off command works.",
+    "badtime": "Choose a day and a start time (and an end time for 'with end time')."
   }
 }

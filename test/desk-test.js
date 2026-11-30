@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - test/desk-test.js - desk test with a fake Homey + fake Toyota cloud - v1.2.0 - 2026-11-29 17:15
+// Toyota (com.toyota) - test/desk-test.js - desk test with a fake Homey + fake Toyota cloud - v1.3.0 - 2026-11-30 13:30
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: drivers/car (driver.js + device.js) + lib/toyota.js on the desk (no network, no Homey).
@@ -19,6 +19,8 @@
 //   (doors + pre-heat); section 15 pre-heat command + guards; every POST to the data host is a COMMAND_PATH.
 //   Review fixes: refresh token rotates (R1, R2 ...), section 16 (time-out after POST counted, 202 accepted, busy wait,
 //   stop guards, failed renewal = no login, "Last read" kept, stale read, car without doors, pairing tokens).
+// - v1.3.0 (30 Nov 2026 13:30, job "Toyota car commands"): fake remote + charging command paths (car flips its lock /
+//   charging state with a new report time); section 17 commands, gates, limits, confirmation, auto-off, hybrid car.
 // ------------------------------------------------------------------------
 // User Config:
 const HOME = { lat: 52.0, lon: 5.0 };     // fake Homey location (target: fake geolocation)
@@ -44,14 +46,15 @@ const origLoad = Module._load;               // real loader
 Module._load = function (req, ...rest) { return req === 'homey' ? { App: FakeBase, Driver: FakeBase, Device: FakeBase } : origLoad.call(this, req, ...rest); };
 const Driver = require('../drivers/car/driver.js');  // driver under test
 const Device = require('../drivers/car/device.js');  // device under test
-const { DATA_PATHS, COMMAND_PATHS, createToyota } = require('../lib/toyota');
+const { DATA_PATHS, COMMAND_PATHS, REMOTE_COMMANDS, createToyota } = require('../lib/toyota');
 const EN = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'locales', 'en.json'), 'utf8')); // English texts
 
 // ---- fake Toyota cloud -------------------------------------------------
 const cloud = { pass: 'pw1', odo: 1000, lat: HOME.lat, lon: HOME.lon, dataStatus: 200, net: false, charging: 'charging', climate: 'stopped', calls: [], pwSends: 0,
   status: { doors: { driver: { lockStatus: { status: 'locked' }, openStatus: { status: 'close' } }, passenger: { lockStatus: { status: 'locked' } }, hood: { openStatus: { status: 'close' } } },
     windows: { driver: { status: 'close' } }, lastUpdateTimestamp: '2026-11-28T20:00:00Z' }, noStatusCar: false, statusHttp: 200, // v1.1 fake vehicle status (+ v1.1.1 HTTP code)
-  phCode: '000000', phBodies: [], rt: 0, usedRefresh: [], refreshFail: false, phMode: 'ok', phSettings: { duration: 10, temperature: { value: 22, unit: 'C' }, seatOptions: { driverSeat: 'high' }, heatingOptions: { frontDefroster: 'on' } } }; // v1.2
+  phCode: '000000', phBodies: [], rt: 0, usedRefresh: [], refreshFail: false, phMode: 'ok', phSettings: { duration: 10, temperature: { value: 22, unit: 'C' }, seatOptions: { driverSeat: 'high' }, heatingOptions: { frontDefroster: 'on' } },
+  rcBodies: [], rcMode: 'ok', rcFlip: true, elAt: '2026-11-28T20:00:00Z', hybrid2: false }; // v1.2 + v1.3 commands
 // jwt - an id_token with a uuid claim
 function jwt() { return 'x.' + Buffer.from(JSON.stringify({ uuid: 'U1' })).toString('base64') + '.y'; }
 // request - same shape as lib httpsRequest
@@ -80,13 +83,23 @@ async function request(o) {
     if (cloud.phMode === 'net') { const e = new Error('Toyota: no answer'); e.code = 'net'; throw e; }
     if (cloud.phMode === '202') return { status: 202, headers: {}, text: '' };
     return { status: 200, headers: {}, text: JSON.stringify({ payload: { returnCode: cloud.phCode, appRequestNo: 'R1' } }) }; }
+  if (o.method === 'POST' && (u.pathname === '/v1/global/remote/command' || u.pathname === '/v1/global/remote/electric/command')) { // v1.3
+    const b = JSON.parse(o.body); cloud.rcBodies.push(b);
+    if (cloud.rcMode === '429') return { status: 429, headers: {}, text: '{}' };
+    if (cloud.rcMode === '40006') return { status: 400, headers: {}, text: JSON.stringify({ status: { messages: [{ responseCode: 'CTP-REMOTE-40006', description: 'Command not supported' }] } }) };
+    if (cloud.rcMode === 'errors') return { status: 200, headers: {}, text: JSON.stringify({ status: 'error', errors: [{ code: 'X1', message: 'door open' }] }) };
+    const nowIso = new Date().toISOString();
+    if (cloud.rcFlip && (b.command === 'door-lock' || b.command === 'door-unlock')) cloud.status = { doors: { driver: { lockStatus: { status: b.command === 'door-lock' ? 'locked' : 'unlocked' } } }, lastUpdateTimestamp: nowIso };
+    if (cloud.rcFlip && b.command === 'CHARGE_NOW') { cloud.charging = 'charging'; cloud.elAt = nowIso; }
+    if (u.pathname.includes('electric')) return { status: 200, headers: {}, text: JSON.stringify({ payload: { returnCode: '000000', appRequestNo: 'E1' } }) };
+    return { status: 200, headers: {}, text: JSON.stringify({ status: 'success', code: 200 }) }; }
   assert.strictEqual(o.method, 'GET', 'data call must be GET');
   if (u.pathname === '/v1/vehicle/climate-settings') return { status: 200, headers: {}, text: JSON.stringify({ payload: cloud.phSettings }) }; // v1.2
-  if (u.pathname === '/v2/vehicle/guid') return { status: 200, headers: {}, text: JSON.stringify({ payload: [{ vin: 'VIN1', nickName: 'Silver', modelName: 'bZ4X', evVehicle: true }, { vin: 'VIN2', modelName: 'C-HR+', extendedCapabilities: { vehicleStatus: !cloud.noStatusCar } }] }) };
+  if (u.pathname === '/v2/vehicle/guid') return { status: 200, headers: {}, text: JSON.stringify({ payload: [{ vin: 'VIN1', nickName: 'Silver', modelName: 'bZ4X', evVehicle: true }, { vin: 'VIN2', modelName: 'C-HR+', evVehicle: cloud.hybrid2 ? false : undefined, extendedCapabilities: { vehicleStatus: !cloud.noStatusCar } }] }) };
   if (u.pathname === '/v1/vehicle/electric/status') {
     if (cloud.dataStatus !== 200) return { status: cloud.dataStatus, headers: {}, text: '{}' };
     return { status: 200, headers: {}, text: JSON.stringify({ payload: { batteryLevel: o.headers.vin === 'VIN2' ? 40 : 64,
-      evRange: { value: 280, unit: 'km' }, chargingStatus: cloud.charging, remainingChargeTime: 80, lastUpdateTimestamp: '2026-11-28T20:00:00Z' } }) };
+      evRange: { value: 280, unit: 'km' }, chargingStatus: cloud.charging, remainingChargeTime: 80, lastUpdateTimestamp: cloud.elAt } }) };
   }
   if (u.pathname === '/v3/telemetry') return { status: 200, headers: {}, text: JSON.stringify({ payload: { odometer: { value: cloud.odo, unit: 'km' }, timestamp: '2026-11-28T20:00:00Z' } }) };
   if (u.pathname === '/v1/location') return { status: 200, headers: {}, text: JSON.stringify({ payload: { vehicleLocation: { latitude: cloud.lat, longitude: cloud.lon, locationAcquisitionDatetime: '2026-11-28T20:00:00Z' } } }) };
@@ -106,7 +119,7 @@ function tr(key, vars) {
 }
 // makeHomey - fake homey object (timers off; the test calls maybeRead itself)
 function makeHomey() {
-  const fired = { car_read: [], read_failed: [] };          // trigger calls per card
+  const fired = { car_read: [], read_failed: [], command_done: [] }; // trigger calls per card
   return {
     fired,
     __: tr,
@@ -419,7 +432,7 @@ async function makeDevice(homey, driver, paired) {
     assert.deepStrictEqual(b15.seatOptions, { driverSeat: 'high' }); assert.strictEqual(Z.store.quickAt, 0); assert.strictEqual(Z.store.phDay.starts, 1); });
   const n15 = cloud.phBodies.length;
   r15 = await ph('start', { tempC: 21, minutes: 20 });
-  check('15b second start within 10 min refused, nothing sent', () => { assert.strictEqual(r15, EN.ph.gap); assert.strictEqual(cloud.phBodies.length, n15); });
+  check('15b second start within 10 min refused, nothing sent', () => { assert.strictEqual(r15, EN.ph.gap.replace('__min__', '10')); assert.strictEqual(cloud.phBodies.length, n15); });
   Z.store.phStartAt = 0; Z.store.phDay.starts = 4;
   r15 = await ph('start', { tempC: 21, minutes: 20 });
   check('15c daily maximum (4) refused', () => { assert.ok(r15.includes('4 times'), r15); assert.strictEqual(cloud.phBodies.length, n15); });
@@ -438,9 +451,10 @@ async function makeDevice(homey, driver, paired) {
   check('15f car refuses (code 118003) = error with the code, start counted', () => { assert.ok(r15.includes('118003'), r15); assert.strictEqual(Z.store.phDay.starts, d15f + 1); });
   cloud.phCode = '000000';
   Z.store.good.preheatRunning = true;                       // stop needs pre-heat running (or a recent start)
+  Z.store.secAt = 0;
   r15 = await ph('stop', {});
   const r15b = await ph('stop', {});
-  check('15g stop = only the command; second stop within 30 s refused', () => { assert.strictEqual(r15, 'ok'); assert.deepStrictEqual(cloud.phBodies[cloud.phBodies.length - 1], { command: 'stop' }); assert.strictEqual(r15b, EN.ph.wait); });
+  check('15g stop = only the command; second stop within 20 s refused', () => { assert.strictEqual(r15, 'ok'); assert.deepStrictEqual(cloud.phBodies[cloud.phBodies.length - 1], { command: 'stop' }); assert.strictEqual(r15b, EN.ph.wait.replace('__s__', '20')); });
   Z.store.block = Z.d._loginKey(); Z.store.phStartAt = 0; const n15h = cloud.phBodies.length;
   r15 = await ph('start', { tempC: 21, minutes: 0 });
   check('15h login blocked: refused, nothing sent', () => { assert.strictEqual(r15, EN.warn.login); assert.strictEqual(cloud.phBodies.length, n15h); });
@@ -466,13 +480,13 @@ async function makeDevice(homey, driver, paired) {
   cloud.phMode = 'ok'; Z.store.phStartAt = 0; Z.d.busy = true; setTimeout(() => { Z.d.busy = false; }, 1200);
   r15 = await ph('start', { tempC: 21, minutes: 0 });
   check('16c command waits for a running read', () => assert.strictEqual(r15, 'ok'));
-  Z.store.good.preheatRunning = false; Z.store.phStartAt = Date.now() - 60 * 60000; Z.store.phStopAt = 0; const n16 = cloud.phBodies.length;
+  Z.store.good.preheatRunning = false; Z.store.phStartAt = Date.now() - 60 * 60000; Z.store.secAt = 0; const n16 = cloud.phBodies.length;
   r15 = await ph('stop', {});
   check('16d stop while not running and no recent start: refused, nothing sent', () => { assert.strictEqual(r15, EN.ph.notrunning); assert.strictEqual(cloud.phBodies.length, n16); });
-  Z.store.good.preheatRunning = true; Z.store.phStopDay = { day: Z.d._day(Date.now()), stops: 10 };
+  Z.store.good.preheatRunning = true; Z.store.secDay = { day: Z.d._day(Date.now()), n: 20 };
   r15 = await ph('stop', {});
-  check('16e 11th stop of the day refused', () => assert.ok(r15.includes('10 times'), r15));
-  Z.store.phStopDay = null; Z.store.phStartAt = 0; Z.store.tokens.expMs = Date.now() - 1000; cloud.refreshFail = true; const p16 = cloud.pwSends; const n16f = cloud.phBodies.length;
+  check('16e 21st stop of the day refused (setting secure_daily 20)', () => assert.ok(r15.includes('20 times'), r15));
+  Z.store.secDay = null; Z.store.phStartAt = 0; Z.store.tokens.expMs = Date.now() - 1000; cloud.refreshFail = true; const p16 = cloud.pwSends; const n16f = cloud.phBodies.length;
   r15 = await ph('start', { tempC: 21, minutes: 0 });
   check('16f failed renewal: refused, NO password login, nothing sent', () => { assert.notStrictEqual(r15, 'ok'); assert.strictEqual(cloud.pwSends, p16); assert.strictEqual(cloud.phBodies.length, n16f); });
   cloud.refreshFail = false; Z.store.tokens = null; Z.store.triedAt = 0; await Z.d.read('test');   // fresh login for the rest
@@ -484,6 +498,169 @@ async function makeDevice(homey, driver, paired) {
   check('16h car without door status: 1-minute check reads pre-heat only', () => { assert.strictEqual(zStatus(), s16); assert.strictEqual(zc() - c16, 1); assert.strictEqual(Z.caps.toyota_preheat, true); });
   Z.store.noDoors = false; cloud.climate = 'stopped';
   check('16i refresh tokens rotated, the stored one is the newest', () => assert.strictEqual(Z.store.tokens.refreshToken, 'R' + cloud.rt));
+
+  // 17 - v1.3 car commands
+  cloud.status = { doors: { driver: { lockStatus: { status: 'unlocked' } } }, lastUpdateTimestamp: '2026-11-28T20:00:00Z' };
+  const V = await makeDevice(homey, driver, { data: { id: 'VIN1' }, settings: { username: 'v@example.com', password: 'pw1', vin: 'VIN1' } });
+  await V.d.read('test');
+  V.d.cmdPollMs = 20; V.d.cmdConfirmMs = 400;                // desk: fast confirmation loop
+  const cmd = async (k, o) => { try { return await V.d.carCommand(k, o || {}); } catch (e) { return 'ERR ' + e.message; } }; // result text
+  const lastBody = () => cloud.rcBodies[cloud.rcBodies.length - 1] || {};
+  const lastDone = () => homey.fired.command_done[homey.fired.command_done.length - 1] || {};
+  let r17 = await cmd('lock');
+  check('17a lock: body, confirmed by the car, Locked shown, trigger ok', () => { assert.deepStrictEqual(lastBody(), { command: 'door-lock', beepCount: 0 });
+    assert.ok(r17.startsWith('Lock the car: confirmed'), r17); assert.strictEqual(V.caps.toyota_locked, true); assert.strictEqual(lastDone().ok, true); assert.strictEqual(lastDone().command, 'Lock the car'); });
+  let n17 = cloud.rcBodies.length;
+  r17 = await cmd('unlock');
+  check('17b unlock while allow_open is off: refused, nothing sent, trigger ok=false', () => { assert.ok(r17.includes("'Allow unlock and opening'"), r17); assert.strictEqual(cloud.rcBodies.length, n17); assert.strictEqual(lastDone().ok, false); });
+  V.settings.allow_open = true;
+  r17 = await cmd('unlock');
+  check('17c unlock allowed: sent + confirmed unlocked', () => { assert.strictEqual(lastBody().command, 'door-unlock'); assert.ok(r17.includes('confirmed'), r17); assert.strictEqual(V.caps.toyota_locked, false); });
+  n17 = cloud.rcBodies.length;
+  r17 = await cmd('horn');
+  check('17d second normal command within 1 min: refused, nothing sent', () => { assert.ok(r17.includes('less than 1 minutes'), r17); assert.strictEqual(cloud.rcBodies.length, n17); });
+  V.store.secAt = 0;
+  r17 = await cmd('lock');
+  check('17e lock (securing) is allowed inside the gap', () => assert.ok(r17.includes('confirmed'), r17));
+  r17 = await cmd('lock');
+  check('17e second lock within 20 s refused', () => assert.strictEqual(r17, 'ERR ' + EN.cmd.securegap.replace('__s__', '20')));
+  V.store.cmdAt = 0; cloud.rcFlip = false; V.store.secAt = 0;
+  cloud.status = { doors: { driver: { lockStatus: { status: 'unlocked' } } }, lastUpdateTimestamp: '2026-11-28T20:00:00Z' }; // car does not change
+  r17 = await cmd('lock');
+  check('17f car does not report the change: error "not reported", trigger ok=false', () => { assert.ok(r17.includes('did not report the change'), r17); assert.strictEqual(lastDone().ok, false); });
+  cloud.rcFlip = true;
+  r17 = await cmd('horn');
+  check('17g horn: accepted (not reported back)', () => { assert.strictEqual(lastBody().command, 'sound-horn'); assert.ok(r17.includes('accepted by Toyota'), r17); });
+  V.store.cmdAt = 0; V.store.cmdDay = { day: V.d._day(Date.now()), n: 20 };
+  r17 = await cmd('horn');
+  check('17h daily maximum (default 20) refused', () => assert.ok(r17.includes('Already 20 commands'), r17));
+  V.settings.cmd_daily_max = 50;
+  r17 = await cmd('horn');
+  check('17h setting 50: allowed again', () => assert.ok(r17.includes('accepted'), r17));
+  V.store.cmdAt = 0; V.store.good.batteryPct = 10; V.store.good.chargingStatus = 'none'; n17 = cloud.rcBodies.length;
+  r17 = await cmd('horn');
+  check('17i battery 10 %: normal command refused', () => { assert.ok(r17.includes('10 %'), r17); assert.strictEqual(cloud.rcBodies.length, n17); });
+  V.store.secAt = 0;
+  r17 = await cmd('hazard_off');
+  check('17i battery 10 %: securing command still sent', () => assert.ok(r17.includes('accepted'), r17));
+  V.store.good.batteryPct = 64; V.store.cmdAt = 0; cloud.rcMode = '40006';
+  r17 = await cmd('find');
+  check("17j car refuses (HTTP 400 CTP-REMOTE-40006): Toyota's reason in the error", () => assert.ok(r17.includes('CTP-REMOTE-40006') && r17.includes('Command not supported'), r17));
+  V.store.cmdAt = 0; cloud.rcMode = 'errors';
+  r17 = await cmd('horn');
+  check('17k errors in a 200 answer = refused with the reason', () => assert.ok(r17.includes('refused') && r17.includes('door open'), r17));
+  V.store.cmdAt = 0; cloud.rcMode = '429';
+  r17 = await cmd('horn');
+  check('17l HTTP 429: error + slowed + warning', () => { assert.ok(r17.startsWith('ERR'), r17); assert.ok(V.store.slowUntil > Date.now()); assert.strictEqual(V.warn.text, EN.warn.slow); });
+  cloud.rcMode = 'ok'; V.store.slowUntil = 0; V.store.cmdAt = 0; n17 = cloud.rcBodies.length;
+  r17 = await cmd('engine_start');
+  check('17m engine start off by default: refused, nothing sent', () => { assert.ok(r17.includes("'Allow engine start'"), r17); assert.strictEqual(cloud.rcBodies.length, n17); });
+  r17 = await cmd('charge_now');
+  check('17n charging off by default: refused', () => assert.ok(r17.includes("'Allow charging commands'"), r17));
+  V.settings.allow_charge = true; cloud.charging = 'none';
+  r17 = await cmd('charge_now');
+  check('17o charge now: body, confirmed charging, Charging shown', () => { assert.deepStrictEqual(lastBody(), { command: 'CHARGE_NOW' }); assert.ok(r17.includes('confirmed'), r17); assert.strictEqual(V.caps.toyota_charging, true); });
+  V.store.cmdAt = 0;
+  r17 = await cmd('charge_timer', { reservation: { day: 'MONDAY', chargeType: 'startEnd', start: '01:30', end: '06:00' } });
+  check('17p next charge: body shape, accepted (car does not confirm)', () => { assert.deepStrictEqual(lastBody(), { command: 'RESERVE_CHARGE',
+    reservationCharge: { chargeType: 'startEnd', day: 'MONDAY', startTime: { hour: 1, minute: 30 }, endTime: { hour: 6, minute: 0 } } }); assert.ok(r17.includes('accepted'), r17); });
+  V.store.cmdAt = 0; n17 = cloud.rcBodies.length;
+  r17 = await cmd('charge_timer', { reservation: { day: 'MONDAY', chargeType: 'startEnd', start: '01:30', end: '' } });
+  check('17q next charge without end time: refused, nothing sent', () => { assert.strictEqual(r17, 'ERR ' + EN.cmd.badtime); assert.strictEqual(cloud.rcBodies.length, n17); });
+  let e17 = null; try { await createToyota({ username: 'x', password: 'y', vin: 'VIN1', tokens: V.store.tokens, request }).remote('self-destruct'); } catch (x) { e17 = x; }
+  check('17r lib refuses a command outside REMOTE_COMMANDS', () => assert.ok(e17 && e17.message.includes('unknown command')));
+  V.store.cmdAt = 0; V.settings.light_off_min = 0.005;      // 0.3 s in the desk test
+  r17 = await cmd('hazard_on');
+  check('17s hazard on: auto-off armed', () => { assert.ok(r17.includes('accepted'), r17); assert.ok(V.store.autoOff.hazard_off > 0); });
+  V.store.secAt = 0; await tick(500);
+  check('17s hazard off sent automatically, pending cleared', () => { assert.strictEqual(lastBody().command, 'hazard-off'); assert.ok(!V.store.autoOff.hazard_off); });
+  V.store.cmdAt = 0; V.settings.light_off_min = 5;
+  await cmd('headlight_on'); V.store.secAt = 0;
+  await cmd('headlight_off');
+  check('17t manual off cancels the pending auto-off', () => { assert.ok(!V.store.autoOff.headlight_off); assert.ok(!(V.d.offTimers || {}).headlight_off); });
+  V.store.cmdAt = 0; V.store.good.at = new Date(Date.now() - 3 * 3600000).toISOString();
+  r17 = await cmd('horn');
+  check('17u read 3 h old: normal command refused', () => assert.strictEqual(r17, 'ERR ' + EN.cmd.stale));
+  V.store.good.at = new Date().toISOString(); V.store.block = V.d._loginKey(); V.store.secAt = 0; n17 = cloud.rcBodies.length;
+  r17 = await cmd('lock');
+  check('17v login blocked: even lock refused, nothing sent', () => { assert.strictEqual(r17, 'ERR ' + EN.warn.login); assert.strictEqual(cloud.rcBodies.length, n17); });
+  V.store.block = null; V.store.secAt = 0; V.store.tokens.expMs = Date.now() - 1000; const p17 = cloud.pwSends;
+  r17 = await cmd('lock');
+  check('17w old token: renewed without the password, lock sent', () => { assert.ok(r17.includes('confirmed'), r17); assert.strictEqual(cloud.pwSends, p17); });
+  check('17x every POST is a command path; every remote value is allowed', () => { cloud.calls.filter((c) => c.startsWith('POST /v')).forEach((c) => assert.ok(COMMAND_PATHS.includes(c.slice(5)), c));
+    cloud.rcBodies.filter((b) => b.beepCount !== undefined).forEach((b) => assert.ok(REMOTE_COMMANDS.includes(b.command), b.command)); });
+  check('17x only allowed GET data paths (no wake / refresh path)', () => cloud.calls.filter((c) => c.startsWith('GET /v')).forEach((c) => assert.ok(DATA_PATHS.includes(c.slice(4)), c)));
+  check('17y every command key has a name text; dropdown ids are commands', () => { const card = manifest.flow.actions.find((a) => a.id === 'car_command');
+    card.args.find((a) => a.name === 'command').values.forEach((v) => tr('cmd.name.' + v.id, {})); });
+  V.store.cmdAt = 0; V.store.cmdDay = null; V.settings.secure_gap_s = 60; V.store.secAt = Date.now() - 30000;
+  r17 = await cmd('lock');
+  check('17y2 setting secure_gap_s 60: lock 30 s after the last refused', () => assert.ok(r17.includes('60 seconds'), r17));
+  V.settings.secure_gap_s = 20;
+  check('17y command_done tokens', () => assert.deepStrictEqual(manifest.flow.triggers.find((t) => t.id === 'command_done').tokens.map((t) => t.name), ['command', 'ok', 'result']));
+  // 17z - hybrid (car list says not electric): no electric GET, read OK, battery empty (never 0 % in the capability)
+  cloud.hybrid2 = true; const el0 = cloud.calls.filter((c) => c === 'GET /v1/vehicle/electric/status').length;
+  const W = await makeDevice(homey, driver, { data: { id: 'VIN2' }, settings: { username: 'w@example.com', password: 'pw1', vin: 'VIN2' } });
+  const r17z = await W.d.read('test');
+  check('17z hybrid: read OK without electric status, battery empty', () => { assert.strictEqual(r17z.ok, true); assert.strictEqual(cloud.calls.filter((c) => c === 'GET /v1/vehicle/electric/status').length, el0);
+    assert.strictEqual(W.d.getCapabilityValue('measure_battery'), null); assert.strictEqual(W.store.good.electric, false); });
+  W.d.cmdPollMs = 20; W.d.cmdConfirmMs = 400;
+  let r17h = null; try { r17h = await W.d.carCommand('horn', {}); } catch (e) { r17h = 'ERR ' + e.message; }
+  check('17z hybrid: commands work without a battery %', () => assert.ok(String(r17h).includes('accepted'), r17h));
+  W.store.good.chargingStatus = null;
+  const rph = await (async () => { try { await W.d.preheatCommand('start', { tempC: 21 }); return 'ok'; } catch (e) { return e.message; } })();
+  check('17z hybrid: pre-heat not refused for "0 %" (review S4)', () => assert.strictEqual(rph, 'ok'));
+  const tW = homey.fired.car_read.filter((x) => x).pop();
+  check('17z hybrid: trigger battery_known false (review S5)', () => assert.strictEqual(tW.battery_known, false));
+  cloud.hybrid2 = false;
+
+  // 18 - review fixes 30 Nov
+  V.settings.cmd_daily_max = 50; V.store.cmdDay = null; V.store.cmdAt = 0; V.store.secAt = 0; V.settings.light_off_min = 5;
+  const n18 = cloud.rcBodies.length;
+  const many = await Promise.all([1, 2, 3, 4, 5].map(() => cmd('horn')));
+  check('18a B1: five horns at once = ONE sent, four refused by the gap', () => { assert.strictEqual(cloud.rcBodies.length - n18, 1);
+    assert.strictEqual(many.filter((x) => String(x).includes('accepted')).length, 1); });
+  V.store.secAt = 0; const n18b = cloud.rcBodies.length;
+  await Promise.all([1, 2, 3].map(() => cmd('hazard_off')));
+  check('18b B1: three hazard-offs at once = ONE sent (lock / off gap)', () => assert.strictEqual(cloud.rcBodies.length - n18b, 1));
+  V.store.cmdAt = 0; V.store.autoOff = {}; await cmd('hazard_on'); V.store.cmdAt = 0; await cmd('headlight_on');
+  check('18c S2: two lights = two pending offs', () => { assert.ok(V.store.autoOff.hazard_off > 0); assert.ok(V.store.autoOff.headlight_off > 0); });
+  V.store.secAt = Date.now(); V.settings.secure_gap_s = 5; V.d._clearOff('hazard_off'); V.d._clearOff('headlight_off');
+  await V.d._runOff('hazard_off');
+  check('18d S1: off refused by the app (gap) = tried again later, nothing sent, still pending', () => { assert.ok(V.store.autoOff.hazard_off > 0); assert.ok(V.d.offTimers.hazard_off); });
+  V.d._clearOff('hazard_off'); V.store.secAt = 0; cloud.rcMode = '40006';
+  await V.d._runOff('hazard_off'); V.d._clearOff('hazard_off'); V.store.secAt = 0;
+  await V.d._runOff('hazard_off');
+  check('18e S1: off refused by Toyota twice = warning, pending dropped', () => { assert.ok(!V.store.autoOff.hazard_off); assert.ok(V.warn.text && V.warn.text.includes('Hazard lights off'), V.warn.text); assert.strictEqual(V.store.offWarn, true); });
+  cloud.rcMode = 'ok'; V.store.triedAt = 0; await V.d.read('test');
+  check('18e S1: the warning stays after a good read', () => assert.ok(V.warn.text && V.warn.text.includes('Hazard lights off')));
+  V.store.secAt = 0; await cmd('hazard_off');
+  check('18e S1: a working off clears the warning', () => { assert.strictEqual(V.warn.text, null); assert.strictEqual(V.store.offWarn, false); });
+  V.d._clearOff('headlight_off'); V.store.autoOff = {};
+  V.store.cmdAt = 0; cloud.phMode = 'ok';
+  const netReq = async (o) => { if (o.url.includes('/remote/command')) { cloud.rcBodies.push(JSON.parse(o.body)); const e = new Error('Toyota: no answer'); e.code = 'net'; throw e; } return request(o); };
+  V.d.request = netReq; r17 = await cmd('headlight_on'); V.d.request = request;
+  check('18f S3: no answer to headlights ON = auto-off armed anyway', () => { assert.ok(r17.startsWith('ERR'), r17); assert.ok(V.store.autoOff.headlight_off > 0); });
+  V.d._clearOff('headlight_off'); V.store.autoOff = {};
+  const savedStatus = cloud.status; cloud.status = { doors: { driver: { openStatus: { status: 'close' } } }, lastUpdateTimestamp: new Date().toISOString() };
+  V.store.good.locked = null; V.store.secAt = 0;
+  r17 = await cmd('lock');
+  check('18g S6: car without a lock state: lock = accepted, no waiting', () => assert.ok(r17.includes('accepted'), r17));
+  cloud.status = savedStatus; V.store.good.locked = false; V.store.secAt = 0; cloud.rcFlip = false; cloud.statusHttp = 429;
+  r17 = await cmd('lock');
+  check('18h S7: 429 while confirming = not confirmed + slowed', () => { assert.ok(r17.includes('did not report'), r17); assert.ok(V.store.slowUntil > Date.now()); });
+  cloud.statusHttp = 200; cloud.rcFlip = true; V.store.slowUntil = 0; V.store.cmdAt = 0; const day18 = JSON.stringify(V.store.cmdDay);
+  r17 = await cmd('charge_timer', { reservation: { day: 'MONDAY', chargeType: 'startEnd', start: '01:30', end: '' } });
+  check('18i S8: wrong charge time refused and NOT counted', () => { assert.strictEqual(r17, 'ERR ' + EN.cmd.badtime); assert.strictEqual(JSON.stringify(V.store.cmdDay), day18); assert.strictEqual(V.store.cmdAt, 0); });
+  V.settings.preheat_stop_window_min = 5; V.store.good.preheatRunning = false; V.store.phStartAt = Date.now() - 10 * 60000; V.store.secAt = 0;
+  const rps = await (async () => { try { await V.d.preheatCommand('stop', {}); return 'ok'; } catch (e) { return e.message; } })();
+  check('18j setting preheat_stop_window_min 5: stop 10 min after a start refused', () => assert.strictEqual(rps, EN.ph.notrunning));
+  V.settings.cmd_busy_wait_s = 0; V.d.busy = true; V.store.secAt = 0;
+  r17 = await cmd('lock'); V.d.busy = false;
+  check('18k setting cmd_busy_wait_s 0: busy = refused at once', () => assert.strictEqual(r17, 'ERR ' + EN.read.busy));
+  V.settings.cmd_busy_wait_s = 20;
+  const D18 = await makeDevice(homey, driver, { data: { id: 'VIN1' }, settings: { username: 'v@example.com', password: 'pw1', vin: 'VIN1' }, store: { autoOff: { hazard_off: Date.now() - 1000 } } });
+  check('18l auto-off re-armed at start from the store', () => assert.ok(D18.d.offTimers && 'hazard_off' in D18.d.offTimers)); // fake timer id is 0 during onInit
+  D18.d._stop();
 
   console.log('passed', passed, 'failed', failed);
   process.exit(failed ? 1 : 0);

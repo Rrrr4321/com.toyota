@@ -1,8 +1,9 @@
-<!-- Toyota (com.toyota) - drivers/car/pair/intro.html - pair intro page - v1.1.0 - 2026-11-29 15:00 -->
+<!-- Toyota (com.toyota) - drivers/car/pair/intro.html - pair intro page - v1.3.0 - 2026-11-30 13:30 -->
 <!-- Key Features: shown before the MyToyota login; explains read only, no wake-ups and where the login is kept. -->
 <!-- Arguments: none (Homey shows the Continue button from the pair navigation in driver.compose.json). -->
 <!-- Version Review: v1.1.0 (29 Nov 2026, job "Toyota app 1.1", Rene V1): first version; "Press Continue" (the button is Continue, Rene test 15:27).
-     v1.2.0 (29 Nov 2026 17:15): pre-heat is now a command - texts no longer say "never sends a command". -->
+     v1.2.0 (29 Nov 2026 17:15): pre-heat is now a command - texts no longer say "never sends a command".
+     v1.3.0 (30 Nov 2026 13:30, job "Toyota car commands", Rene): commands + 12 V battery warning with safe values. -->
 <!-- User Config: none -->
 <style>
   /* intro text block - target: Homey pair view */
@@ -18,8 +19,12 @@
   <ul>
     <li><b>Reads</b> battery, range, charging, odometer, position, pre-heat and locks from the last report
       the car sent by itself. Reading never wakes the car, so values can be a little behind.</li>
-    <li><b>Kind to the 12 V battery:</b> the only command is pre-heat, and only when one of your Flows asks
-      for it, with a daily limit you set.</li>
+    <li><b>Commands only from your Flows:</b> pre-heat, lock / unlock, lights, horn, charging and more.
+      Unlock, engine start and charging are switched off until you allow them in the device settings.</li>
+    <li><b>Watch the 12 V battery:</b> every command wakes the car and uses a little of its small 12 V battery,
+      which the app cannot see. Lights switched on by a Flow go off by themselves after 5 minutes. Keep to the
+      limits in the device settings - safe: at most 20 commands a day, at least 1 minute apart, and never
+      a Flow that sends commands in a loop.</li>
     <li><b>Your login stays on your Homey</b> (device settings) and is only sent to Toyota.
       A refused login is never retried by itself, so your account is not locked.</li>
   </ul>

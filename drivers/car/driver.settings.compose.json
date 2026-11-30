@@ -113,6 +113,22 @@
         }
       },
       {
+        "id": "preheat_gap_min",
+        "type": "number",
+        "label": {
+          "en": "Minutes between pre-heat starts"
+        },
+        "value": 10,
+        "min": 5,
+        "max": 60,
+        "units": {
+          "en": "min"
+        },
+        "hint": {
+          "en": "The app refuses a new start within this time. Safe: 10 minutes or more."
+        }
+      },
+      {
         "id": "preheat_min_battery",
         "type": "number",
         "label": {
@@ -126,6 +142,217 @@
         },
         "hint": {
           "en": "Below this battery level the app does not start pre-heat, unless the car is charging. 0 = no limit."
+        }
+      },
+      {
+        "id": "preheat_stop_window_min",
+        "type": "number",
+        "label": {
+          "en": "Stop allowed after a start for"
+        },
+        "value": 45,
+        "min": 5,
+        "max": 120,
+        "units": {
+          "en": "min"
+        },
+        "hint": {
+          "en": "'Stop pre-heat' is sent only while pre-heat is shown as running, or within this time after a start from this app (the car may not have reported it yet). Safe: 45 minutes."
+        }
+      }
+    ]
+  },
+  {
+    "type": "group",
+    "label": {
+      "en": "Car commands"
+    },
+    "children": [
+      {
+        "id": "cmd_daily_max",
+        "type": "number",
+        "label": {
+          "en": "Commands per day"
+        },
+        "value": 20,
+        "min": 1,
+        "max": 50,
+        "hint": {
+          "en": "Unlock, lights, horn, engine, charging and other commands per day (pre-heat has its own limit). Locking and switching things off have their own limits below. Locking, unlocking, lights and horn each wake the car briefly and use a tiny bit of its 12 V battery (estimate 0.03-0.1 Ah; a parked car uses about 0.5-1 Ah a day by itself). Pre-heat and charging run the car's high-voltage system, which also charges the 12 V battery. The real risks are lights left on and Flows that send commands in a loop. Safe: at most 20 commands a day."
+        }
+      },
+      {
+        "id": "cmd_gap_min",
+        "type": "number",
+        "label": {
+          "en": "Minutes between commands"
+        },
+        "value": 1,
+        "min": 0,
+        "max": 60,
+        "units": {
+          "en": "min"
+        },
+        "hint": {
+          "en": "The app refuses a new command within this time (locking and switching off have their own setting below). 0 = no wait. Safe: 1 minute or more."
+        }
+      },
+      {
+        "id": "cmd_min_battery",
+        "type": "number",
+        "label": {
+          "en": "Lowest battery for commands"
+        },
+        "value": 20,
+        "min": 0,
+        "max": 50,
+        "units": {
+          "en": "%"
+        },
+        "hint": {
+          "en": "Below this drive battery level the app refuses commands (except locking and switching off), unless the car is charging. Not used for cars without a drive battery. 0 = no limit."
+        }
+      },
+      {
+        "id": "cmd_confirm_s",
+        "type": "number",
+        "label": {
+          "en": "Wait for the car's confirmation"
+        },
+        "value": 60,
+        "min": 20,
+        "max": 180,
+        "units": {
+          "en": "s"
+        },
+        "hint": {
+          "en": "After lock, unlock or charge now, the app checks the car's report (without waking it) until it shows the change. Most cars report within 30 seconds."
+        }
+      },
+      {
+        "id": "cmd_poll_s",
+        "type": "number",
+        "label": {
+          "en": "Check every (while waiting)"
+        },
+        "value": 10,
+        "min": 5,
+        "max": 60,
+        "units": {
+          "en": "s"
+        },
+        "hint": {
+          "en": "While waiting for the confirmation, the app reads the car's last report this often. These reads never wake the car. Safe: 10 seconds."
+        }
+      },
+      {
+        "id": "light_off_min",
+        "type": "number",
+        "label": {
+          "en": "Lights off after"
+        },
+        "value": 5,
+        "min": 0,
+        "max": 60,
+        "units": {
+          "en": "min"
+        },
+        "hint": {
+          "en": "Hazard lights or headlights switched on by a Flow are switched off automatically after this time, so they cannot drain the 12 V battery (5-10 A while on). 0 = never (not advised)."
+        }
+      },
+      {
+        "id": "light_off_retry_min",
+        "type": "number",
+        "label": {
+          "en": "Keep trying lights off for"
+        },
+        "value": 5,
+        "min": 1,
+        "max": 30,
+        "units": {
+          "en": "min"
+        },
+        "hint": {
+          "en": "If the automatic 'off' cannot be sent at once (another command or read is running), the app tries again until this time has passed. If Toyota refuses it, the app tries once more and then shows a warning. Safe: 5 minutes."
+        }
+      },
+      {
+        "id": "secure_daily",
+        "type": "number",
+        "label": {
+          "en": "Lock / off commands per day"
+        },
+        "value": 20,
+        "min": 1,
+        "max": 50,
+        "hint": {
+          "en": "Locking, switching lights or the engine off, closing windows and stopping pre-heat are allowed past the normal limits, but at most this many per day (protects against a Flow in a loop). Safe: 20."
+        }
+      },
+      {
+        "id": "secure_gap_s",
+        "type": "number",
+        "label": {
+          "en": "Seconds between lock / off commands"
+        },
+        "value": 20,
+        "min": 5,
+        "max": 300,
+        "units": {
+          "en": "s"
+        },
+        "hint": {
+          "en": "Minimum time between two lock / off commands. Safe: 20 seconds."
+        }
+      },
+      {
+        "id": "allow_open",
+        "type": "checkbox",
+        "label": {
+          "en": "Allow unlock and opening"
+        },
+        "value": false,
+        "hint": {
+          "en": "Off = Flows cannot unlock the doors or tailgate or open windows. Switch on only if your Flows really need it."
+        }
+      },
+      {
+        "id": "allow_engine",
+        "type": "checkbox",
+        "label": {
+          "en": "Allow engine start"
+        },
+        "value": false,
+        "hint": {
+          "en": "Hybrid and petrol cars only. Off = Flows cannot start the engine remotely."
+        }
+      },
+      {
+        "id": "allow_charge",
+        "type": "checkbox",
+        "label": {
+          "en": "Allow charging commands"
+        },
+        "value": false,
+        "hint": {
+          "en": "'Charge now' and the car's next charge time. These can conflict with a smart charger or another app that controls charging."
+        }
+      },
+      {
+        "id": "cmd_busy_wait_s",
+        "type": "number",
+        "label": {
+          "en": "Wait for a running read"
+        },
+        "value": 20,
+        "min": 0,
+        "max": 60,
+        "units": {
+          "en": "s"
+        },
+        "hint": {
+          "en": "A command waits this long when a read or another command is still running, then gives up. Safe: 20 seconds."
         }
       }
     ]

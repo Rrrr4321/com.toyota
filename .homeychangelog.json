@@ -1,4 +1,7 @@
 {
+  "1.3.0": {
+    "en": "New: lock / unlock, hazard lights, headlights, horn, engine (hybrids), windows, charge now and the car's next charge time from a Flow. Lock, unlock and charge now wait for the car's confirmation. Limits for the car's 12 V battery are device settings; unlock, engine start and charging are off until you allow them."
+  },
   "1.2.1": {
     "en": "New: start pre-heat at a chosen temperature and stop it from a Flow (with limits that protect the car's 12 V battery); how long it runs follows the car's own settings. Door lock status, open doors / windows and pre-heat now update within about a minute. Intro page before the login."
   },

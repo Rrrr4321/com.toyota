@@ -18,6 +18,14 @@
           "example": 64
         },
         {
+          "name": "battery_known",
+          "type": "boolean",
+          "title": {
+            "en": "Battery known"
+          },
+          "example": true
+        },
+        {
           "name": "range_km",
           "type": "number",
           "title": {
@@ -175,6 +183,40 @@
       ]
     },
     {
+      "id": "command_done",
+      "title": {
+        "en": "A car command finished"
+      },
+      "hint": {
+        "en": "Runs after every lock / unlock / command / charging card of this car, also when it was refused or not confirmed."
+      },
+      "tokens": [
+        {
+          "name": "command",
+          "type": "string",
+          "title": {
+            "en": "Command"
+          },
+          "example": "Lock the car"
+        },
+        {
+          "name": "ok",
+          "type": "boolean",
+          "title": {
+            "en": "Done"
+          }
+        },
+        {
+          "name": "result",
+          "type": "string",
+          "title": {
+            "en": "Result"
+          },
+          "example": "Lock the car: confirmed by the car after 12 s"
+        }
+      ]
+    },
+    {
       "id": "toyota_range_changed",
       "title": {
         "en": "The range changed"
@@ -322,7 +364,7 @@
         "en": "Start pre-heat at [[temperature]] °C"
       },
       "hint": {
-        "en": "Starts the car's cabin pre-heat at this temperature; how long it runs and which seat / steering / window heaters are used follow the car's own settings (MyToyota app). Sends a command to the car, which wakes it up (12 V battery): the app allows one start per 10 minutes and a daily maximum (device settings), and no start below the lowest battery % unless the car is charging. The car can still refuse, for example when a door is unlocked or open."
+        "en": "Starts the car's cabin pre-heat at this temperature; how long it runs and which seat / steering / window heaters are used follow the car's own settings (MyToyota app). Sends a command to the car, which wakes it up (12 V battery): the device settings set the minutes between starts, a daily maximum and the lowest battery % (unless the car is charging). The car can still refuse, for example when a door is unlocked or open."
       },
       "args": [
         {
@@ -346,8 +388,254 @@
         "en": "Stop pre-heat"
       },
       "hint": {
-        "en": "Sends a stop command to the car (this wakes it up). Only while pre-heat is running (or shortly after a start from this app), at most once per 30 seconds and 10 times a day."
+        "en": "Sends a stop command to the car (this wakes it up). Only while pre-heat is running (or shortly after a start from this app); the lock / off limits in the device settings apply (default 20 seconds apart, 20 a day)."
       }
+    },
+    {
+      "id": "car_lock",
+      "title": {
+        "en": "Lock the car"
+      },
+      "hint": {
+        "en": "Locks the doors. The card waits until the car reports it (device setting, default 60 s) and fails if it does not. Each command wakes the car (12 V battery). Locking has its own limits in the device settings (lock / off commands per day and seconds between them), so the normal command limits never block it."
+      }
+    },
+    {
+      "id": "car_unlock",
+      "title": {
+        "en": "Unlock the car"
+      },
+      "hint": {
+        "en": "Unlocks the doors. Only works when 'Allow unlock and opening' is switched on in the device settings (off by default). The card waits until the car reports it (device setting, default 60 s) and fails if it does not. Each command wakes the car (12 V battery) and counts toward the limits in the device settings."
+      }
+    },
+    {
+      "id": "car_command",
+      "title": {
+        "en": "Send a command to the car"
+      },
+      "titleFormatted": {
+        "en": "Send [[command]] to the car"
+      },
+      "hint": {
+        "en": "Sends one remote command. Not every car supports every command; Toyota's reason is shown when the car refuses (for example windows and 'find' are refused for many European cars). Lights, horn and buzzer are not reported back by the car, so the card ends as 'accepted'. Hazard lights and headlights switched on here go off by themselves after the time in the device settings (default 5 minutes). Each command wakes the car (12 V battery) and counts toward the limits in the device settings."
+      },
+      "args": [
+        {
+          "name": "command",
+          "type": "dropdown",
+          "title": {
+            "en": "Command"
+          },
+          "values": [
+            {
+              "id": "hazard_on",
+              "label": {
+                "en": "Hazard lights on"
+              }
+            },
+            {
+              "id": "hazard_off",
+              "label": {
+                "en": "Hazard lights off"
+              }
+            },
+            {
+              "id": "headlight_on",
+              "label": {
+                "en": "Headlights on"
+              }
+            },
+            {
+              "id": "headlight_off",
+              "label": {
+                "en": "Headlights off"
+              }
+            },
+            {
+              "id": "horn",
+              "label": {
+                "en": "Sound the horn"
+              }
+            },
+            {
+              "id": "buzzer",
+              "label": {
+                "en": "Warning buzzer"
+              }
+            },
+            {
+              "id": "find",
+              "label": {
+                "en": "Find the car (lights / horn)"
+              }
+            },
+            {
+              "id": "trunk_lock",
+              "label": {
+                "en": "Lock the tailgate"
+              }
+            },
+            {
+              "id": "trunk_unlock",
+              "label": {
+                "en": "Unlock the tailgate (needs the unlock setting)"
+              }
+            },
+            {
+              "id": "ventilation",
+              "label": {
+                "en": "Ventilation on"
+              }
+            },
+            {
+              "id": "ac_settings",
+              "label": {
+                "en": "Climate: apply saved settings (ac-settings-on)"
+              }
+            },
+            {
+              "id": "engine_start",
+              "label": {
+                "en": "Start the engine - hybrid / petrol (needs the engine setting)"
+              }
+            },
+            {
+              "id": "engine_stop",
+              "label": {
+                "en": "Stop the engine"
+              }
+            },
+            {
+              "id": "window_close",
+              "label": {
+                "en": "Close the windows"
+              }
+            },
+            {
+              "id": "window_open",
+              "label": {
+                "en": "Windows: power-window-on (needs the unlock setting)"
+              }
+            },
+            {
+              "id": "window_off",
+              "label": {
+                "en": "Windows: power-window-off (needs the unlock setting)"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "charge_now",
+      "title": {
+        "en": "Charge now (car)"
+      },
+      "hint": {
+        "en": "Tells the car to start charging now, ignoring its own charge timer. The cable must be plugged in and the charger must offer power. Only works when 'Allow charging commands' is on in the device settings (off by default). Waits until the car reports charging. Each command wakes the car (12 V battery) and counts toward the limits in the device settings."
+      }
+    },
+    {
+      "id": "charge_timer",
+      "title": {
+        "en": "Set the car's next charge"
+      },
+      "titleFormatted": {
+        "en": "Set the car's next charge: [[day]] from [[start]], [[type]] until [[end]]"
+      },
+      "hint": {
+        "en": "Sets the car's own next charge time (as in the MyToyota app). Warning: the car then refuses power outside that time, also from a smart charger, and this app cannot delete a car timer - change or delete it in the MyToyota app. Only works when 'Allow charging commands' is on. The car does not confirm it; check the MyToyota app. Each command wakes the car (12 V battery) and counts toward the limits in the device settings."
+      },
+      "args": [
+        {
+          "name": "day",
+          "type": "dropdown",
+          "title": {
+            "en": "Day"
+          },
+          "values": [
+            {
+              "id": "MONDAY",
+              "label": {
+                "en": "Monday"
+              }
+            },
+            {
+              "id": "TUESDAY",
+              "label": {
+                "en": "Tuesday"
+              }
+            },
+            {
+              "id": "WEDNESDAY",
+              "label": {
+                "en": "Wednesday"
+              }
+            },
+            {
+              "id": "THURSDAY",
+              "label": {
+                "en": "Thursday"
+              }
+            },
+            {
+              "id": "FRIDAY",
+              "label": {
+                "en": "Friday"
+              }
+            },
+            {
+              "id": "SATURDAY",
+              "label": {
+                "en": "Saturday"
+              }
+            },
+            {
+              "id": "SUNDAY",
+              "label": {
+                "en": "Sunday"
+              }
+            }
+          ]
+        },
+        {
+          "name": "start",
+          "type": "time",
+          "title": {
+            "en": "Start"
+          }
+        },
+        {
+          "name": "type",
+          "type": "dropdown",
+          "title": {
+            "en": "End"
+          },
+          "values": [
+            {
+              "id": "startOnly",
+              "label": {
+                "en": "no end (charge until full)"
+              }
+            },
+            {
+              "id": "startEnd",
+              "label": {
+                "en": "with end time"
+              }
+            }
+          ]
+        },
+        {
+          "name": "end",
+          "type": "time",
+          "title": {
+            "en": "End time (used only 'with end time')"
+          }
+        }
+      ]
     },
     {
       "id": "read_now",
