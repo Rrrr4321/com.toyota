@@ -110,6 +110,8 @@ async function request(o) {
 }
 
 // ---- fake Homey --------------------------------------------------------
+// FAKE - v1.4: Homey language of the fake Homey
+const FAKE = { lang: 'en' };
 // tr - fake homey.__ with __name__ replacement from locales/en.json
 function tr(key, vars) {
   let s = key.split('.').reduce((o, k) => (o ? o[k] : undefined), EN); // text or undefined
@@ -123,6 +125,7 @@ function makeHomey() {
   return {
     fired,
     __: tr,
+    i18n: { getLanguage: () => FAKE.lang },                       // v1.4 Homey language (auto)
     flow: {
       getDeviceTriggerCard: (id) => ({ trigger: async (dev, t) => { fired[id].push(t); } }),
       getConditionCard: () => ({ registerRunListener: () => {} }),
@@ -299,7 +302,7 @@ async function makeDevice(homey, driver, paired) {
 
   // 11 - texts: every homey.__ key in the code exists; no Estonian left; store texts free of markdown / URLs
   const code = ['drivers/car/device.js', 'drivers/car/driver.js', 'lib/toyota.js'].map((f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8')).join('\n');
-  check('11 locale keys exist', () => { (code.match(/__\('([a-z_.]+)'/g) || []).filter((m) => !m.endsWith(".'")).forEach((m) => tr(m.slice(4, -1), {})); ['login', 'denied', 'net', 'http', 'data', 'auth', 'other'].forEach((k) => tr('why.' + k, {})); });
+  check('11 locale keys exist', () => { (code.match(/(?:__|_t)\('([a-z_.]+)'/g) || []).filter((m) => !m.endsWith(".'")).forEach((m) => tr(m.slice(m.indexOf("'") + 1, -1), {})); ['login', 'denied', 'net', 'http', 'data', 'auth', 'other'].forEach((k) => tr('why.' + k, {})); });
   check('11 no Estonian texts', () => assert.ok(!/[õäöüšž]/i.test(code.replace(/\/\/.*$/gm, '')), 'Estonian letters in code'));
   const readme = fs.readFileSync(path.join(__dirname, '..', 'README.txt'), 'utf8'); // store description
   check('11 README.txt plain text, no URL, max 2 paragraphs', () => { assert.ok(!/https?:|www\.|[#*`]/.test(readme)); assert.ok(readme.trim().split(/\n\s*\n|\n/).length <= 2); });
@@ -663,6 +666,44 @@ async function makeDevice(homey, driver, paired) {
   const D18 = await makeDevice(homey, driver, { data: { id: 'VIN1' }, settings: { username: 'v@example.com', password: 'pw1', vin: 'VIN1' }, store: { autoOff: { hazard_off: Date.now() - 1000 } } });
   check('18l auto-off re-armed at start from the store', () => assert.ok(D18.d.offTimers && 'hazard_off' in D18.d.offTimers)); // fake timer id is 0 during onInit
   D18.d._stop();
+
+  // 19 - v1.4: EV charging state, low-battery alarm, language
+  const ET = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'locales', 'et.json'), 'utf8')); // Estonian texts
+  const keysOf = (o, pre) => Object.keys(o).reduce((a, k) => (typeof o[k] === 'object' ? a.concat(keysOf(o[k], pre + k + '.')) : a.concat(pre + k)), []);
+  check('19a et.json has every English text, same placeholders', () => { keysOf(EN, '').forEach((k) => {
+    const e = k.split('.').reduce((o, x) => o[x], EN); const t = k.split('.').reduce((o, x) => (o ? o[x] : undefined), ET);
+    assert.ok(typeof t === 'string', 'et missing ' + k);
+    assert.deepStrictEqual((t.match(/__[a-z]+__/g) || []).sort(), (e.match(/__[a-z]+__/g) || []).sort(), 'placeholders ' + k); }); });
+  check('19b charging word -> Homey EV state', () => {
+    const m = { charging: 'plugged_in_charging', none: null, '': null, chargeComplete: 'plugged_in', waiting: 'plugged_in_paused', scheduled: 'plugged_in_paused', plugged: 'plugged_in', unplugged: 'plugged_out', 'not charging': null };
+    Object.keys(m).forEach((w) => assert.strictEqual(V.d._evState(w), m[w], w)); });
+  V.caps.alarm_battery = false; V.settings.low_battery_pct = 10;
+  check('19c low battery: 9 % on, 10 % off, hybrid null, 0 = never', () => { assert.strictEqual(V.d._lowAlarm(9), true); assert.strictEqual(V.d._lowAlarm(10), false); assert.strictEqual(V.d._lowAlarm(null), null); V.settings.low_battery_pct = 0; assert.strictEqual(V.d._lowAlarm(3), false); V.settings.low_battery_pct = 10; });
+  V.caps.alarm_battery = true;
+  check('19d low battery stays on at 11 %, off at 12 % (2 % hysteresis)', () => { assert.strictEqual(V.d._lowAlarm(11), true); assert.strictEqual(V.d._lowAlarm(12), false); });
+  V.caps.alarm_battery = false; V.caps.measure_battery = 25;
+  await V.d.onSettings({ newSettings: { low_battery_pct: 30 }, changedKeys: ['low_battery_pct'] });
+  check('19e setting raised to 30 % with 25 %: alarm on at once', () => assert.strictEqual(V.caps.alarm_battery, true));
+  await V.d.onSettings({ newSettings: { low_battery_pct: 10 }, changedKeys: ['low_battery_pct'] });
+  check('19f setting back to 10 %: alarm off at once', () => assert.strictEqual(V.caps.alarm_battery, false));
+  V.store.tokens = V.store.tokens || {}; cloud.charging = 'charging'; V.store.triedAt = 0; V.store.lastAt = 0;
+  await V.d.read('test');
+  check('19g read while charging: ev_charging_state = plugged_in_charging, alarm_battery set', () => { assert.strictEqual(V.caps.ev_charging_state, 'plugged_in_charging'); assert.ok(V.caps.alarm_battery === true || V.caps.alarm_battery === false); });
+  cloud.charging = 'none'; await V.d.read('test');
+  check('19h read with "none": ev_charging_state empty (not unplugged)', () => assert.strictEqual(V.caps.ev_charging_state, null));
+  V.settings.language = 'et';
+  check('19i language et: Estonian text with placeholder', () => assert.strictEqual(V.d._t('cmd.gap', { min: 1 }), ET.cmd.gap.replace('__min__', '1')));
+  V.settings.language = 'auto'; FAKE.lang = 'et';
+  check('19j auto + Homey in Estonian = Estonian', () => assert.strictEqual(V.d._t('read.closed'), ET.read.closed));
+  FAKE.lang = 'nl';
+  check('19k auto + Homey in Dutch (no nl file) = English', () => assert.strictEqual(V.d._t('read.closed'), EN.read.closed));
+  V.settings.language = 'en'; FAKE.lang = 'et';
+  check('19l en chosen on an Estonian Homey = English', () => assert.strictEqual(V.d._t('read.closed'), EN.read.closed));
+  check('19m missing key never throws', () => assert.strictEqual(V.d._t('no.such.key'), 'no.such.key'));
+  V.settings.language = 'et'; V.store.cmdAt = Date.now(); V.store.secAt = 0;
+  r17 = await cmd('horn');
+  check('19n Flow refusal comes in Estonian', () => assert.ok(r17.startsWith('ERR ' + ET.cmd.gap.split('__')[0]), r17));
+  V.settings.language = 'auto'; FAKE.lang = 'en'; V.store.cmdAt = 0;
 
   console.log('passed', passed, 'failed', failed);
   process.exit(failed ? 1 : 0);

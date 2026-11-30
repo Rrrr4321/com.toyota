@@ -1,11 +1,17 @@
 {
-  "name": { "en": "Car" },
+  "name": {
+    "en": "Car"
+  },
   "class": "car",
-  "energy": { "electricCar": true },
+  "energy": {
+    "electricCar": true
+  },
   "capabilities": [
     "measure_battery",
     "toyota_range",
     "toyota_charging",
+    "ev_charging_state",
+    "alarm_battery",
     "toyota_charge_info",
     "toyota_odometer",
     "toyota_km_today",
@@ -21,10 +27,16 @@
     "toyota_read_status"
   ],
   "capabilitiesOptions": {
-    "measure_battery": { "decimals": 0 }
+    "measure_battery": {
+      "decimals": 0
+    }
   },
-  "platforms": ["local"],
-  "connectivity": ["cloud"],
+  "platforms": [
+    "local"
+  ],
+  "connectivity": [
+    "cloud"
+  ],
   "images": {
     "small": "/drivers/car/assets/images/small.png",
     "large": "/drivers/car/assets/images/large.png",
@@ -33,23 +45,37 @@
   "pair": [
     {
       "id": "intro",
-      "navigation": { "next": "login_credentials" }
+      "navigation": {
+        "next": "login_credentials"
+      }
     },
     {
       "id": "login_credentials",
       "template": "login_credentials",
       "options": {
-        "title": { "en": "Log in with your MyToyota account" },
-        "usernameLabel": { "en": "E-mail address" },
-        "usernamePlaceholder": { "en": "you@example.com" },
-        "passwordLabel": { "en": "Password" },
-        "passwordPlaceholder": { "en": "Password" }
+        "title": {
+          "en": "Log in with your MyToyota account"
+        },
+        "usernameLabel": {
+          "en": "E-mail address"
+        },
+        "usernamePlaceholder": {
+          "en": "you@example.com"
+        },
+        "passwordLabel": {
+          "en": "Password"
+        },
+        "passwordPlaceholder": {
+          "en": "Password"
+        }
       }
     },
     {
       "id": "list_devices",
       "template": "list_devices",
-      "navigation": { "next": "add_devices" }
+      "navigation": {
+        "next": "add_devices"
+      }
     },
     {
       "id": "add_devices",

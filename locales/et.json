@@ -1,0 +1,77 @@
+{
+  "pair": {
+    "no_cars": "Sellel MyToyota kontol ei leitud ühtegi autot. Lisa auto esmalt MyToyota telefonirakendusse."
+  },
+  "read": {
+    "busy": "Lugemine juba käib",
+    "none": "puudub",
+    "closed": "kõik suletud"
+  },
+  "why": {
+    "login": "sisselogimine keelatud",
+    "denied": "andmed keelatud",
+    "net": "vastust pole",
+    "http": "serveri viga",
+    "data": "ootamatu vastus",
+    "auth": "sisselogimise samm ebaõnnestus",
+    "other": "ebaõnnestus"
+  },
+  "warn": {
+    "login": "MyToyota keeldus sisselogimisest. Lugemine on peatatud, et kontot ei lukustataks. Kontrolli seadme seadetes e-posti ja parooli.",
+    "denied": "MyToyota lubas sisse logida, kuid keeldus auto andmetest. Kontrolli MyToyota telefonirakenduses, et auto ühendatud teenused on aktiivsed. Järgmine katse 12 tunni pärast.",
+    "backoff": "Toyota pilve ei õnnestunud mitu korda järjest lugeda (__why__). Proovin uuesti kord tunnis.",
+    "slow": "Toyota pilv palus rakendusel päringuid harvemini teha. Lukukontroll käib järgmise tunni jooksul kord tunnis; tavalised lugemised jätkuvad."
+  },
+  "ph": {
+    "nologin": "Kehtivat sisselogimist veel pole – proovi uuesti pärast auto järgmist lugemist.",
+    "wait": "Peatamiskäsk saadeti vähem kui __s__ sekundit tagasi (seadme seade).",
+    "temp": "Vali temperatuur vahemikus __min__ kuni __max__ °C.",
+    "gap": "Eelsoojendus käivitati vähem kui __min__ minutit tagasi (seadme seade).",
+    "daily": "Eelsoojendus on täna juba __max__ korda käivitatud (seadme seade).",
+    "battery": "Aku on __pct__ % (alla __min__ %) ja auto ei lae – eelsoojendust ei käivitatud.",
+    "notrunning": "Eelsoojendus ei tööta – pole midagi peatada.",
+    "stopdaily": "Eelsoojendus on täna juba __max__ korda peatatud (seadme seade).",
+    "stale": "Auto värsket lugemist pole – eelsoojendust ei käivitatud. Proovi uuesti pärast järgmist lugemist."
+  },
+  "cmd": {
+    "unknown": "Tundmatu käsk.",
+    "gate": {
+      "allow_open": "__cmd__ on välja lülitatud: lülita seadme seadetes sisse 'Allow unlock and opening'.",
+      "allow_engine": "__cmd__ on välja lülitatud: lülita seadme seadetes sisse 'Allow engine start'.",
+      "allow_charge": "__cmd__ on välja lülitatud: lülita seadme seadetes sisse 'Allow charging commands'."
+    },
+    "gap": "Käsk saadeti vähem kui __min__ minutit tagasi (seadme seade).",
+    "daily": "Täna on juba __max__ käsku saadetud (seadme seade).",
+    "securegap": "Lukustus- või väljalülituskäsk saadeti vähem kui __s__ sekundit tagasi (seadme seade).",
+    "securedaily": "Täna on juba __max__ lukustus- või väljalülituskäsku saadetud (seadme seade).",
+    "stale": "Auto värsket lugemist pole – käsku ei saadetud. Proovi uuesti pärast järgmist lugemist.",
+    "battery": "Aku on __pct__ % (alla __min__ %) ja auto ei lae – käsku ei saadetud.",
+    "accepted": "__cmd__: Toyota võttis käsu vastu (auto ei anna selle kohta tagasisidet).",
+    "confirmed": "__cmd__: auto kinnitas __s__ s pärast.",
+    "unconfirmed": "__cmd__: saadetud, kuid auto ei teatanud muutusest __s__ s jooksul.",
+    "name": {
+      "lock": "Lukusta auto",
+      "unlock": "Ava auto lukk",
+      "trunk_lock": "Lukusta tagaluuk",
+      "trunk_unlock": "Ava tagaluugi lukk",
+      "hazard_on": "Ohutuled sisse",
+      "hazard_off": "Ohutuled välja",
+      "headlight_on": "Esituled sisse",
+      "headlight_off": "Esituled välja",
+      "horn": "Anna signaali",
+      "buzzer": "Hoiatussumisti",
+      "find": "Leia auto",
+      "ventilation": "Ventilatsioon sisse",
+      "ac_settings": "Kliimaseaded sisse",
+      "engine_start": "Käivita mootor",
+      "engine_stop": "Seiska mootor",
+      "window_open": "Aknad (power-window-on)",
+      "window_off": "Aknad (power-window-off)",
+      "window_close": "Sulge aknad",
+      "charge_now": "Lae kohe",
+      "charge_timer": "Määra auto järgmine laadimine"
+    },
+    "offfailed": "__cmd__ ei õnnestunud automaatselt saata – kontrolli auto tulesid.",
+    "badtime": "Vali päev ja algusaeg (ning lõpuaeg valiku 'with end time' puhul)."
+  }
+}
