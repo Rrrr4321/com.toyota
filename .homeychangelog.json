@@ -1,4 +1,7 @@
 {
+  "1.3.2": {
+    "en": "A failed automatic lights-off is now shown once and clears at the next car read, instead of on every visit."
+  },
   "1.3.1": {
     "en": "Charge now is no longer reported as refused when the car accepted it. The app now waits up to 2 minutes for the car's confirmation (setting)."
   },

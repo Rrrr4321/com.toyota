@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - drivers/car/device.js - one car, read + car commands - v1.3.1 - 2026-11-30 15:55
+// Toyota (com.toyota) - drivers/car/device.js - one car, read + car commands - v1.3.2 - 2026-11-30 19:15
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: one Toyota (by VIN) through the MyToyota Europe cloud (lib/toyota.js, read only, never wakes the car).
@@ -49,7 +49,7 @@
 //   salt, block, deniedUntil, fails, triedAt, last, good, day; v1.1.1: quickAt, slowUntil, slowWarned, noDoors;
 //   v1.2: phDay { day, starts }, phStopDay { day, stops }, phStartAt, phStopAt (pre-heat guards);
 //   v1.3: cmdDay { day, n }, cmdAt, secDay { day, n }, secAt (command + pre-heat stop guards), autoOff { offKey: atMs },
-//   offWarn (lights-off warning shown). phStopAt / phStopDay are no longer used (pre-heat stop counts in secAt / secDay).
+//   offWarn (lights-off warning shown), offWarnAt (v1.3.2: when it was set). phStopAt / phStopDay are no longer used (pre-heat stop counts in secAt / secDay).
 // - manualRead() - flow action "Read the car now": clears a login block / 12 h wait, reads once, returns the result.
 // - preheatCommand(cmd, { tempC, minutes }) - v1.2 flow actions: cmd 'start' / 'stop'; throws Error(reason) when refused.
 // - carCommand(key, opts) - v1.3 flow actions: key = a COMMANDS key; opts.reservation for charge_timer;
@@ -79,6 +79,9 @@
 //   while pre-heat runs or within 45 min of a start, max PREHEAT.stopDaily per day; a command waits up to 20 s for a
 //   running read; start needs a good read younger than 2 x the read interval; car without door status still gets
 //   the 1-minute pre-heat check.
+// - v1.3.2 (30 Nov 2026 19:15, Vahur: the warning showed every time he opened the app - one warning is enough): a
+//   failed lights-off warning is shown once and is dropped at the next good car read at least 1 minute later (was:
+//   stays until an off command works). The "A car command finished" trigger (ok = no) still reports the failure.
 // - v1.3.1 (30 Nov 2026 15:55, live test on Vahur's bZ4X): confirmation wait default 120 s (was 60 s; the unlock reached
 //   the cloud after 82 s, the lock after 21 s).
 // - v1.3.0 (30 Nov 2026 13:30, job "Toyota car commands", Rene: all possible write functions, limits as user settings
@@ -160,7 +163,8 @@ const AUTO_OFF = { pairs: { hazard_on: 'hazard_off', headlight_on: 'headlight_of
   dflt: 5, min: 0, max: 60,   // setting light_off_min (minutes, 0 = never)
   retryDflt: 5, retryMin: 1, retryMax: 30, // setting light_off_retry_min: keep trying this long when the app itself refuses
   retryExtraMs: 5000,         // next try = lock / off gap setting + 5 s later
-  bootMs: 20000 };            // after an app restart: an overdue off is sent 20 s after start
+  bootMs: 20000,              // after an app restart: an overdue off is sent 20 s after start
+  warnKeepMs: 60000 };        // v1.3.2: a failed-off warning is dropped by the next good read at least 60 s later
 // SECURE - target: securing commands (lock, ... off, close): own limits (settings secure_gap_s / secure_daily),
 // never blocked by the normal command limits; also used for pre-heat stop (v1.3; was 30 s / 10 a day fixed)
 const SECURE = { gapDefault: 20, gapMin: 5, gapMax: 300, dailyDefault: 20, dailyMin: 1, dailyMax: 50 };
@@ -367,7 +371,10 @@ class ToyotaCarDevice extends Homey.Device {
         await this._set('deniedOverride', false);
         this.log('Toyota read OK (' + source + '): battery', r.batteryPct + '%, range', r.rangeKm, 'km, car reported', r.carAt,
           (out.extraErrors.length ? '| extra reads failed: ' + out.extraErrors.join(', ') : ''));
-        if (!this._get('offWarn', false)) this.unsetWarning().catch(() => {}); // v1.3: a lights-off warning stays until an off works
+        // v1.3.2: a lights-off warning is shown once: the next good read at least AUTO_OFF.warnKeepMs after it drops it
+        const warnAge = Date.now() - Number(this._get('offWarnAt', 0) || 0); // ms since the lights-off warning was set
+        if (this._get('offWarn', false) && warnAge >= AUTO_OFF.warnKeepMs) await this._set('offWarn', false);
+        if (!this._get('offWarn', false)) this.unsetWarning().catch(() => {}); // v1.3: no lights-off warning = clear
         await this._show(out);                                   // capabilities
         this._fire(out, true);                                   // trigger "Car data was read"
       } finally {
@@ -704,6 +711,7 @@ class ToyotaCarDevice extends Homey.Device {
       delete map[offKey];
       await this._set('autoOff', map);
       await this._set('offWarn', true);
+      await this._set('offWarnAt', Date.now());                  // v1.3.2: when the warning was set (next read drops it)
       this.setWarning(this.homey.__('cmd.offfailed', { cmd: this.homey.__('cmd.name.' + offKey) })).catch(() => {});
     }
   }

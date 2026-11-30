@@ -71,7 +71,7 @@
       "charge_now": "Charge now",
       "charge_timer": "Set the car's next charge"
     },
-    "offfailed": "__cmd__ could not be sent automatically - check the car's lights. This warning stays until an off command works.",
+    "offfailed": "__cmd__ could not be sent automatically - check the car's lights.",
     "badtime": "Choose a day and a start time (and an end time for 'with end time')."
   }
 }

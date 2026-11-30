@@ -635,6 +635,8 @@ async function makeDevice(homey, driver, paired) {
   check('18e S1: the warning stays after a good read', () => assert.ok(V.warn.text && V.warn.text.includes('Hazard lights off')));
   V.store.secAt = 0; await cmd('hazard_off');
   check('18e S1: a working off clears the warning', () => { assert.strictEqual(V.warn.text, null); assert.strictEqual(V.store.offWarn, false); });
+  V.store.offWarn = true; V.store.offWarnAt = Date.now() - 120000; await V.d.setWarning('Hazard lights off test'); V.store.triedAt = 0; await V.d.read('test');
+  check('18f v1.3.2: the next good read a minute later drops the warning (shown once)', () => { assert.strictEqual(V.warn.text, null); assert.strictEqual(V.store.offWarn, false); });
   V.d._clearOff('headlight_off'); V.store.autoOff = {};
   V.store.cmdAt = 0; cloud.phMode = 'ok';
   const netReq = async (o) => { if (o.url.includes('/remote/command')) { cloud.rcBodies.push(JSON.parse(o.body)); const e = new Error('Toyota: no answer'); e.code = 'net'; throw e; } return request(o); };
