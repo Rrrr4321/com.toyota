@@ -91,7 +91,7 @@ async function request(o) {
     const nowIso = new Date().toISOString();
     if (cloud.rcFlip && (b.command === 'door-lock' || b.command === 'door-unlock')) cloud.status = { doors: { driver: { lockStatus: { status: b.command === 'door-lock' ? 'locked' : 'unlocked' } } }, lastUpdateTimestamp: nowIso };
     if (cloud.rcFlip && b.command === 'CHARGE_NOW') { cloud.charging = 'charging'; cloud.elAt = nowIso; }
-    if (u.pathname.includes('electric')) return { status: 200, headers: {}, text: JSON.stringify({ payload: { returnCode: '000000', appRequestNo: 'E1' } }) };
+    // v1.3.1: the real electric/command answers a plain status without payload.returnCode (live test 30 Nov)
     return { status: 200, headers: {}, text: JSON.stringify({ status: 'success', code: 200 }) }; }
   assert.strictEqual(o.method, 'GET', 'data call must be GET');
   if (u.pathname === '/v1/vehicle/climate-settings') return { status: 200, headers: {}, text: JSON.stringify({ payload: cloud.phSettings }) }; // v1.2

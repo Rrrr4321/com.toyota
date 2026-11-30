@@ -219,14 +219,14 @@
         "label": {
           "en": "Wait for the car's confirmation"
         },
-        "value": 60,
+        "value": 120,
         "min": 20,
         "max": 180,
         "units": {
           "en": "s"
         },
         "hint": {
-          "en": "After lock, unlock or charge now, the app checks the car's report (without waking it) until it shows the change. Most cars report within 30 seconds."
+          "en": "After lock, unlock or charge now, the app checks the car's last report (without waking it) until it shows the change. Measured on a bZ4X: lock 21 seconds, unlock 82 seconds. Safe: 120 seconds. When the wait ends first, the command may still have worked: the Flow gets 'not confirmed yet'."
         }
       },
       {

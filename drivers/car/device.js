@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - drivers/car/device.js - one car, read + car commands - v1.3.0 - 2026-11-30 13:30
+// Toyota (com.toyota) - drivers/car/device.js - one car, read + car commands - v1.3.1 - 2026-11-30 15:55
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: one Toyota (by VIN) through the MyToyota Europe cloud (lib/toyota.js, read only, never wakes the car).
@@ -79,6 +79,8 @@
 //   while pre-heat runs or within 45 min of a start, max PREHEAT.stopDaily per day; a command waits up to 20 s for a
 //   running read; start needs a good read younger than 2 x the read interval; car without door status still gets
 //   the 1-minute pre-heat check.
+// - v1.3.1 (30 Nov 2026 15:55, live test on Vahur's bZ4X): confirmation wait default 120 s (was 60 s; the unlock reached
+//   the cloud after 82 s, the lock after 21 s).
 // - v1.3.0 (30 Nov 2026 13:30, job "Toyota car commands", Rene: all possible write functions, limits as user settings
 //   with safe advice, hybrids too, C1 charging): carCommand + COMMANDS / SECURE / CMD; pre-heat start gap is a setting
 //   (preheat_gap_min, default 10 = as before); pre-heat stop uses the securing settings (secure_gap_s 20 s, was 30 s;
@@ -148,7 +150,7 @@ const CMD = {
   dailyDefault: 20, dailyMin: 1, dailyMax: 50,      // commands per local day (setting cmd_daily_max; POC 12 V estimate: a wake costs ~0.03-0.1 Ah)
   gapDefault: 1, gapMin: 0, gapMax: 60,             // minutes between commands (setting cmd_gap_min)
   batteryDefault: 20, batteryMin: 0, batteryMax: 50, // lowest drive battery % (setting cmd_min_battery; ignored while charging / unknown)
-  confirmDefault: 60, confirmMin: 20, confirmMax: 180, // seconds to wait for the car's report (setting cmd_confirm_s)
+  confirmDefault: 120, confirmMin: 20, confirmMax: 180, // seconds to wait for the car's report (setting cmd_confirm_s; v1.3.1: 120, was 60 - live unlock took 82 s)
   pollDefault: 10, pollMin: 5, pollMax: 60,         // seconds between cached checks while waiting (setting cmd_poll_s; never wakes the car)
   busyDefault: 20, busyMin: 0, busyMax: 60,         // seconds a command waits for a running read (setting cmd_busy_wait_s)
   skewMs: 5000,                                     // a report up to 5 s "before" the send still counts (clock skew)

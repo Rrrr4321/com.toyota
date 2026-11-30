@@ -1,4 +1,7 @@
 {
+  "1.3.1": {
+    "en": "Charge now is no longer reported as refused when the car accepted it. The app now waits up to 2 minutes for the car's confirmation (setting)."
+  },
   "1.3.0": {
     "en": "New: lock / unlock, hazard lights, headlights, horn, engine (hybrids), windows, charge now and the car's next charge time from a Flow. Lock, unlock and charge now wait for the car's confirmation. Limits for the car's 12 V battery are device settings; unlock, engine start and charging are off until you allow them."
   },
