@@ -73,5 +73,21 @@
     },
     "offfailed": "__cmd__ could not be sent automatically - check the car's lights.",
     "badtime": "Choose a day and a start time (and an end time for 'with end time')."
+  },
+  "rec": {
+    "confirmed": "__cmd__: confirmed by the car after __s__ s (__src__, __time__)",
+    "unconfirmed": "__cmd__: not confirmed by the car within __s__ s (__src__, __time__)",
+    "accepted": "__cmd__: accepted by Toyota after __s__ s (__src__, __time__)",
+    "refused": "__cmd__: refused by Toyota after __s__ s (__src__, __time__)",
+    "noanswer": "__cmd__: no answer from Toyota (__src__, __time__)",
+    "notsent": "__cmd__: not sent, refused by the app (__src__, __time__)",
+    "src": {
+      "flow": "Flow",
+      "auto": "automatic off"
+    },
+    "name": {
+      "preheat_start": "Start pre-heat",
+      "preheat_stop": "Stop pre-heat"
+    }
   }
 }

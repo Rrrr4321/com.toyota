@@ -123,7 +123,7 @@
         },
         "value": "auto",
         "hint": {
-          "en": "Warnings and Flow results of this app. Automatic = Homey's language when the app has it, else English. Settings and card names follow Homey's language."
+          "en": "Warnings, Flow results and \"Last command\" of this app. Automatic = Homey's language when the app has it, else English (Homey has no Estonian: choose Eesti here). Texts already shown change at the next car read. Settings and card names follow Homey's language."
         },
         "values": [
           {

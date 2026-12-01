@@ -24,7 +24,8 @@
     "toyota_locked",
     "toyota_open",
     "toyota_car_reported",
-    "toyota_read_status"
+    "toyota_read_status",
+    "toyota_last_command"
   ],
   "capabilitiesOptions": {
     "measure_battery": {

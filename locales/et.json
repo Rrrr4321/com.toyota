@@ -73,5 +73,21 @@
     },
     "offfailed": "__cmd__ ei õnnestunud automaatselt saata – kontrolli auto tulesid.",
     "badtime": "Vali päev ja algusaeg (ning lõpuaeg valiku 'with end time' puhul)."
+  },
+  "rec": {
+    "confirmed": "__cmd__: auto kinnitas __s__ s pärast (__src__, __time__)",
+    "unconfirmed": "__cmd__: auto ei kinnitanud __s__ s jooksul (__src__, __time__)",
+    "accepted": "__cmd__: Toyota võttis vastu __s__ s pärast (__src__, __time__)",
+    "refused": "__cmd__: Toyota keeldus __s__ s pärast (__src__, __time__)",
+    "noanswer": "__cmd__: Toyota ei vastanud (__src__, __time__)",
+    "notsent": "__cmd__: saatmata, äpp keeldus (__src__, __time__)",
+    "src": {
+      "flow": "Flow",
+      "auto": "automaatne väljalülitus"
+    },
+    "name": {
+      "preheat_start": "Eelsoojenduse käivitus",
+      "preheat_stop": "Eelsoojenduse peatamine"
+    }
   }
 }

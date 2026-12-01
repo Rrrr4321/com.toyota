@@ -1,24 +1,43 @@
-// Toyota (com.toyota) - app.js - app entry - v1.0.0 - 2026-11-29 02:00
+// Toyota (com.toyota) - app.js - app entry + command record API - v1.4.0 - 2026-12-01 10:30
 // ------------------------------------------------------------------------
 // Key Features:
-// - Target: this app. Nothing to do at app level: every car is a device (drivers/car) that reads itself.
+// - Target: this app. Every car is a device (drivers/car) that reads itself.
+// - v1.4: getCommands(query) - the command records of every car (device store cmdLog, newest last), for the app API
+//   GET /api/app/com.toyota/commands (api.js). Read only; it sends nothing to Toyota.
 // ------------------------------------------------------------------------
 // Arguments:
-// - none
+// - getCommands(query): query.limit (optional, 1-50) = only the newest N records per car.
 // ------------------------------------------------------------------------
 // Version Review:
 // - v1.0.0 (29 Nov 2026 02:00, job "Toyota app for the Homey App Store"): first store version.
+// - v1.4.0 (1 Dec 2026 10:30, Rene via POC: automated user test, command timing record readable over the API):
+//   + getCommands for api.js.
 // ------------------------------------------------------------------------
 // User Config:
-// (none)
+// API_LIMIT - target: the app API GET /commands - records per car at most (the device keeps the same number)
+const API_LIMIT = 50;
 // ------------------------------------------------------------------------
 
 const Homey = require('homey');                                  // Homey Apps SDK v3
 
 class ToyotaApp extends Homey.App {
-  // onInit - log the start (read only, cars are devices)
+  // onInit - log the start (cars are devices)
   async onInit() {
-    this.log('Toyota app started - read only, cars are devices');
+    this.log('Toyota app started - cars are devices');
+  }
+
+  // ------------------------------------------------------------------------
+  // getCommands - v1.4: { app version, now, cars: [{ name, records }] }; records newest last; never throws for one car
+  // ------------------------------------------------------------------------
+  async getCommands(query) {
+    const raw = Number(query && query.limit);                    // optional limit from the URL
+    const limit = Number.isFinite(raw) && raw >= 1 ? Math.min(API_LIMIT, Math.floor(raw)) : API_LIMIT; // in range
+    let devices = [];                                            // car devices of this app
+    try { devices = this.homey.drivers.getDriver('car').getDevices(); } catch (e) { devices = []; }
+    const cars = devices.map((d) => {
+      try { return { name: d.getName(), records: d.getCommandLog().slice(-limit) }; } catch (e) { return { name: '?', records: [], error: e.message }; }
+    });
+    return { app: 'com.toyota', version: this.homey.manifest ? this.homey.manifest.version : null, now: new Date().toISOString(), cars };
   }
 }
 

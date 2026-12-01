@@ -1,6 +1,6 @@
 {
   "1.4.0": {
-    "en": "Charging is shown with Homey's own electric car status, a low-battery alarm below a level you choose (default 10 %), and the app's messages can be English or Estonian (device setting). Needs Homey 12.4.5 or newer."
+    "en": "Charging is shown with Homey's own electric car status, a low-battery alarm below a level you choose (default 10 %), and the app's messages can be English or Estonian (device setting). Needs Homey 12.4.5 or newer. New: \"Last command\" shows how the last car command went (sent, answered, confirmed by the car, seconds per step); the last 50 are kept."
   },
   "1.3.2": {
     "en": "A failed automatic lights-off is now shown once and clears at the next car read, instead of on every visit."

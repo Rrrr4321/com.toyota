@@ -58,6 +58,12 @@
   },
   "support": "https://github.com/Rrrr4321/com.toyota/issues",
   "homeyCommunityTopicId": 162841,
+  "api": {
+    "getCommands": {
+      "method": "GET",
+      "path": "/commands"
+    }
+  },
   "flow": {
     "triggers": [
       {
@@ -911,7 +917,8 @@
         "toyota_locked",
         "toyota_open",
         "toyota_car_reported",
-        "toyota_read_status"
+        "toyota_read_status",
+        "toyota_last_command"
       ],
       "capabilitiesOptions": {
         "measure_battery": {
@@ -1095,7 +1102,7 @@
               },
               "value": "auto",
               "hint": {
-                "en": "Warnings and Flow results of this app. Automatic = Homey's language when the app has it, else English. Settings and card names follow Homey's language."
+                "en": "Warnings, Flow results and \"Last command\" of this app. Automatic = Homey's language when the app has it, else English (Homey has no Estonian: choose Eesti here). Texts already shown change at the next car read. Settings and card names follow Homey's language."
               },
               "values": [
                 {
@@ -1496,6 +1503,16 @@
       "uiComponent": "sensor",
       "insights": true,
       "icon": "/assets/capabilities/km_today.svg"
+    },
+    "toyota_last_command": {
+      "type": "string",
+      "title": {
+        "en": "Last command"
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "icon": "/assets/capabilities/read_status.svg"
     },
     "toyota_locked": {
       "type": "boolean",

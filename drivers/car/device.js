@@ -38,6 +38,10 @@
 //   3 other failures in a row = every 60 min. Problems show as a device warning.
 // - Distance from home = from the Homey's own location (permission homey:manager:geolocation).
 // - km today = odometer now minus the first odometer read of the local day.
+// - v1.4 command record: every car command and pre-heat (from a Flow, or the app's own lights auto-off) gets one
+//   record - source, pressed / sent / answered / confirmed times, Toyota's answer + code, seconds per step. The last
+//   CMD_LOG.keep records stay in the device store; the newest is shown as "Last command" and written to the app log;
+//   all are readable over the app API (GET /api/app/com.toyota/commands, app.js + api.js).
 // ------------------------------------------------------------------------
 // Arguments:
 // - Device settings: username (e-mail), password, interval (min), lock_interval (min, v1.1.1), home_radius (m),
@@ -49,11 +53,13 @@
 //   salt, block, deniedUntil, fails, triedAt, last, good, day; v1.1.1: quickAt, slowUntil, slowWarned, noDoors;
 //   v1.2: phDay { day, starts }, phStopDay { day, stops }, phStartAt, phStopAt (pre-heat guards);
 //   v1.3: cmdDay { day, n }, cmdAt, secDay { day, n }, secAt (command + pre-heat stop guards), autoOff { offKey: atMs },
-//   offWarn (lights-off warning shown), offWarnAt (v1.3.2: when it was set). phStopAt / phStopDay are no longer used (pre-heat stop counts in secAt / secDay).
+//   offWarn (lights-off warning shown), offWarnAt (v1.3.2: when it was set); v1.4: cmdLog (command record, newest last). phStopAt / phStopDay are no longer used (pre-heat stop counts in secAt / secDay).
 // - manualRead() - flow action "Read the car now": clears a login block / 12 h wait, reads once, returns the result.
 // - preheatCommand(cmd, { tempC, minutes }) - v1.2 flow actions: cmd 'start' / 'stop'; throws Error(reason) when refused.
 // - carCommand(key, opts) - v1.3 flow actions: key = a COMMANDS key; opts.reservation for charge_timer;
-//   returns the result text, throws Error(reason) when refused, failed or not confirmed.
+//   returns the result text, throws Error(reason) when refused, failed or not confirmed. v1.4: opts.source = 'flow'
+//   (default) or 'auto' (the app's own lights auto-off) for the command record.
+// - getCommandLog() - v1.4: the command records of this car (newest last), for the app API.
 // ------------------------------------------------------------------------
 // Version Review:
 // - v1.0.0 (29 Nov 2026 02:00, job "Toyota app for the Homey App Store"): first store version. Read logic,
@@ -84,6 +90,14 @@
 //   ("none" / unknown = empty: Toyota says "none" also while plugged in and paused); + alarm_battery on below the
 //   setting low_battery_pct (default 10 %, 0 = off, off again 2 % above); + setting language (auto / en / et) for the
 //   app's own texts (warnings, Flow results) - auto = Homey's language when the app has it, else English.
+//   1 Dec 2026 (Rene, unfrozen via POC: "automated user test, cuts the interactive test sessions"): command record
+//   (_recNew / _recEnd / getCommandLog, store cmdLog, capability toyota_last_command, app API GET /commands): per
+//   command source, pressed / sent / answered / confirmed (or "not confirmed" after cmd_confirm_s), Toyota's answer +
+//   code, seconds per step; last 50 kept. The app has no tile buttons: sources are Flow and the lights auto-off.
+//   Second-agent review 1 Dec: "not connected" / "plugged out" = plugged_out (was read as plugged in); _show skips an
+//   unchanged value; a changed low-battery setting applies without hysteresis; language hint: Homey has no Estonian,
+//   so Estonian is chosen by hand. Kept: alarm on BELOW the setting (as its label says); a language change shows in
+//   texts from the next read on.
 // - v1.3.2 (30 Nov 2026 19:15, Vahur: the warning showed every time he opened the app - one warning is enough): a
 //   failed lights-off warning is shown once and is dropped at the next good car read at least 1 minute later (was:
 //   stays until an off command works). The "A car command finished" trigger (ok = no) still reports the failure.
@@ -178,11 +192,13 @@ const PH_STOP = { dflt: 45, min: 5, max: 120 };
 // PH_GAP - target: pre-heat start gap setting preheat_gap_min (v1.3; default 10 min = the v1.2 fixed value)
 const PH_GAP = { dflt: 10, min: 5, max: 60 };
 // NEW_CAPS - target: capabilities added after 1.0 - added to older devices at start (v1.1)
-const NEW_CAPS = ['toyota_locked', 'toyota_open', 'ev_charging_state', 'alarm_battery']; // v1.4: + Homey EV state, low battery
+const NEW_CAPS = ['toyota_locked', 'toyota_open', 'ev_charging_state', 'alarm_battery', 'toyota_last_command']; // v1.4: + Homey EV state, low battery, last command
 // LOW_BATT - target: capability alarm_battery (setting low_battery_pct; 0 = never on); hystPct = off again only this far above
 const LOW_BATT = { dflt: 10, min: 0, max: 50, hystPct: 2 };
 // LOCALES - target: the app's own texts per language (setting language: auto / en / et); en = fallback for a missing text
 const LOCALES = { en: require('../../locales/en.json'), et: require('../../locales/et.json') };
+// CMD_LOG - target: this device's store cmdLog + capability toyota_last_command (v1.4 command record); keep = records kept
+const CMD_LOG = { keep: 50, resultMax: 300 };
 // TZ_FALLBACK - target: km today day boundary + HH:MM in "Last read" when the Homey time zone cannot be read
 const TZ_FALLBACK = 'UTC';
 // ------------------------------------------------------------------------
@@ -553,6 +569,20 @@ class ToyotaCarDevice extends Homey.Device {
   // the stop window after a start is setting preheat_stop_window_min; a hybrid (no battery %) is not refused.
   // ------------------------------------------------------------------------
   async preheatCommand(cmd, opts) {
+    const key = cmd === 'stop' ? 'preheat_stop' : 'preheat_start'; // v1.4: record key
+    const rec = this._recNew(key, this._t('rec.name.' + key), 'flow'); // v1.4: command record (Flow cards only)
+    try {
+      const r = await this._preheatCommand(cmd, opts, rec);
+      await this._recEnd(rec, true, this._t('cmd.accepted', { cmd: this._t('rec.name.' + key) }));
+      return r;
+    } catch (e) {
+      await this._recEnd(rec, false, e.message);
+      throw e;
+    }
+  }
+
+  // _preheatCommand - v1.2 body of preheatCommand (v1.4: rec = command record, filled here)
+  async _preheatCommand(cmd, opts, rec) {
     const stop = cmd === 'stop';                                 // stop or start
     if (this.settingsChanging || !this.getSetting('username') || !this.getSetting('password')) throw this._local(this._t('ph.nologin'));
     const block = this._get('block', null);                      // refused login fingerprint
@@ -602,9 +632,12 @@ class ToyotaCarDevice extends Homey.Device {
         password: String(this.getSetting('password') || ''), vin: this.getData().id,
         tokens: this._get('tokens', null), request: this.request }); // request = desk-test fake
       let r;                                                     // Toyota's answer
+      rec.sentMs = Date.now();                                   // v1.4: sent to the cloud
       try {
         r = await client.preheat(stop ? 'stop' : 'start', opts || {}); // ONE command (wakes the car)
+        this._recAnswer(rec, r, null);                           // v1.4: accepted + code
       } catch (e) {
+        this._recAnswer(rec, null, e);                           // v1.4: refused / no answer + code
         this.error('Toyota pre-heat ' + (stop ? 'stop' : 'start') + ' failed (' + (e.code || '?') + '):', e.message);
         if (e.code === 'rate') await this._slowDown();
         throw new Error(e.code === 'skip' || e.code === 'unauth' ? this._t('ph.nologin') : e.message);
@@ -635,12 +668,15 @@ class ToyotaCarDevice extends Homey.Device {
     const c = COMMANDS[key];                                     // command definition
     if (!c) throw this._local(this._t('cmd.unknown'));
     const label = this._t('cmd.name.' + key);              // name in texts
+    const rec = this._recNew(key, label, opts && opts.source === 'auto' ? 'auto' : 'flow'); // v1.4: command record
     try {
-      const result = await this._carCommand(key, c, label, opts || {}); // result text
+      const result = await this._carCommand(key, c, label, opts || {}, rec); // result text
+      await this._recEnd(rec, true, result);
       this._cmdDone(label, true, result);
       await this._afterCommand(key, true);                       // lights auto-off
       return result;
     } catch (e) {
+      await this._recEnd(rec, false, e.message);
       this._cmdDone(label, false, e.message);
       if (e.maybeSent) await this._afterCommand(key, false);     // review S3: no answer - the light may be on anyway
       throw e;
@@ -708,7 +744,7 @@ class ToyotaCarDevice extends Homey.Device {
     const at = Number(this._offMap()[offKey] || 0);              // when it was due (0 = no longer pending)
     if (!at) return;                                             // review nit: a Flow already sent it
     try {
-      await this.carCommand(offKey, {});                         // lock / off command (always within its own limits)
+      await this.carCommand(offKey, { source: 'auto' });         // lock / off command (always within its own limits); v1.4 record source
       this.log('Toyota auto-off sent:', offKey);
     } catch (e) {
       this.offTries = this.offTries || {};
@@ -754,7 +790,7 @@ class ToyotaCarDevice extends Homey.Device {
   // _carCommand - v1.3: guards + send + confirm for carCommand (throws Error(reason); e.local = refused by the app,
   // e.maybeSent = Toyota did not answer, the car may have done it). Review B1: limits checked AFTER taking "busy".
   // ------------------------------------------------------------------------
-  async _carCommand(key, c, label, opts) {
+  async _carCommand(key, c, label, opts, rec) {
     if (this.settingsChanging || !this.getSetting('username') || !this.getSetting('password')) throw this._local(this._t('ph.nologin'));
     const block = this._get('block', null);                      // refused login fingerprint
     if (block && block === this._loginKey()) throw this._local(this._t('warn.login'));
@@ -799,10 +835,14 @@ class ToyotaCarDevice extends Homey.Device {
         password: String(this.getSetting('password') || ''), vin: this.getData().id,
         tokens: this._get('tokens', null), request: this.request }); // request = desk-test fake
       const sentAt = Date.now();                                 // send time (confirmation must be newer)
+      rec.sentMs = sentAt;                                       // v1.4: sent to the cloud
       try {
-        if (c.api === 'charge') await client.charge(c.value, opts.reservation);
-        else await client.remote(c.value);                       // ONE command (wakes the car)
+        let ans;                                                 // v1.4: Toyota's answer { returnCode, requestNo }
+        if (c.api === 'charge') ans = await client.charge(c.value, opts.reservation);
+        else ans = await client.remote(c.value);                 // ONE command (wakes the car)
+        this._recAnswer(rec, ans, null);                         // v1.4: accepted + code
       } catch (e) {
+        this._recAnswer(rec, null, e);                           // v1.4: refused / no answer + code
         this.error('Toyota command ' + c.value + ' failed (' + (e.code || '?') + '):', e.message);
         if (e.code === 'rate') await this._slowDown();
         const x = new Error(e.code === 'skip' || e.code === 'unauth' ? this._t('ph.nologin') : e.message); // reason
@@ -814,7 +854,8 @@ class ToyotaCarDevice extends Homey.Device {
       const g = this._get('good', null);                         // review S6: does this car report a lock state at all?
       const lockKnown = g && (g.locked === true || g.locked === false);
       if (!c.confirm || (c.confirm !== 'charging' && (this._get('noDoors', false) || !lockKnown))) return this._t('cmd.accepted', { cmd: label });
-      return await this._confirm(client, c, label, sentAt);
+      rec.confirm = 'waiting';                                   // v1.4: set to confirmed / not confirmed by _confirm
+      return await this._confirm(client, c, label, sentAt, rec);
     } finally {
       if (client && this._get('tokensKey', null) === lkey) await this._set('tokens', client.tokens()); // renewed tokens kept
       this.busy = false;
@@ -826,12 +867,15 @@ class ToyotaCarDevice extends Homey.Device {
   // or cmd_confirm_s has passed. Cached reads only (never wake the car). Review: 429 = slow down + end; a token
   // problem ends the wait at once; the last check never runs past the wait. Throws when unconfirmed.
   // ------------------------------------------------------------------------
-  async _confirm(client, c, label, sentAt) {
+  async _confirm(client, c, label, sentAt, rec) {
     const waitMs = this.cmdConfirmMs || this._cmdNum('cmd_confirm_s', CMD.confirmMin, CMD.confirmMax, CMD.confirmDefault) * 1000; // cmdConfirmMs = desk tests only
     const stepMs = this.cmdPollMs || this._cmdNum('cmd_poll_s', CMD.pollMin, CMD.pollMax, CMD.pollDefault) * 1000; // setting; cmdPollMs = desk tests only
     const until = Date.now() + waitMs;                           // give up after this
     const fresh = (at) => { const ms = Date.parse(at); return !Number.isFinite(ms) || ms >= sentAt - CMD.skewMs; }; // no time = accept
-    const unconfirmed = (why) => new Error(this._t('cmd.unconfirmed', { cmd: label, s: Math.round(waitMs / 1000) }) + (why ? ' (' + why + ')' : ''));
+    const unconfirmed = (why) => { if (rec) rec.confirm = 'not confirmed'; // v1.4 record
+      return new Error(this._t('cmd.unconfirmed', { cmd: label, s: Math.round(waitMs / 1000) }) + (why ? ' (' + why + ')' : '')); };
+    const confirmed = (at) => { if (rec) { rec.confirm = 'confirmed'; rec.confirmedMs = Date.now(); rec.carReportAt = at || null; } // v1.4 record
+      return this._t('cmd.confirmed', { cmd: label, s: Math.round((Date.now() - sentAt) / 1000) }); };
     while (Date.now() < until && !this.deleted) {
       await new Promise((res) => this.homey.setTimeout(res, Math.max(0, Math.min(stepMs, until - Date.now())))); // review nit: never past the wait
       try {
@@ -841,7 +885,7 @@ class ToyotaCarDevice extends Homey.Device {
             const g = this._get('good', null);                   // show it now
             if (g) { g.chargingStatus = ch.chargingStatus; if (ch.batteryPct !== null) g.batteryPct = ch.batteryPct; await this._set('good', g);
               await this._show(Object.assign({}, g, { readStatus: this.getCapabilityValue('toyota_read_status') || g.readStatus })); }
-            return this._t('cmd.confirmed', { cmd: label, s: Math.round((Date.now() - sentAt) / 1000) });
+            return confirmed(ch.at);
           }
         } else {
           const r = await client.readDoors({ doors: true });     // one or two cached GETs
@@ -849,7 +893,7 @@ class ToyotaCarDevice extends Homey.Device {
           const want = c.confirm === 'locked';                   // locked wanted (lock) or not (unlock)
           if (r && r.doors && r.doors.locked === want && fresh(r.doors.at)) {
             await this._set('quickAt', Date.now());
-            return this._t('cmd.confirmed', { cmd: label, s: Math.round((Date.now() - sentAt) / 1000) });
+            return confirmed(r.doors.at);
           }
         }
       } catch (e) {
@@ -859,6 +903,65 @@ class ToyotaCarDevice extends Homey.Device {
       }
     }
     throw unconfirmed('');
+  }
+
+  // ------------------------------------------------------------------------
+  // _recNew - v1.4 command record: a new record (pressed now); filled by the command, saved by _recEnd
+  // ------------------------------------------------------------------------
+  _recNew(key, label, source) {
+    return { command: key, name: String(label || key), source, pressedMs: Date.now(), sentMs: null, answeredMs: null,
+      answer: null, code: null, requestNo: null, confirm: null, confirmedMs: null, carReportAt: null };
+  }
+
+  // _recAnswer - v1.4: Toyota's answer into the record (ans = { returnCode, requestNo } or e = the Error); never throws
+  _recAnswer(rec, ans, e) {
+    if (!rec) return;
+    rec.answeredMs = Date.now();                                 // answer (or failure) time
+    if (ans) { rec.answer = 'accepted'; rec.code = ans.returnCode ? String(ans.returnCode) : null; rec.requestNo = ans.requestNo || null; return; }
+    const code = e && e.code ? String(e.code) : '?';             // lib code: refused / http / net / rate / unauth ...
+    rec.answer = code === 'net' ? 'no answer' : (code === 'refused' || code === 'http' ? 'refused' : 'error');
+    const msg = String((e && e.message) || '');                  // Toyota's own code is in the text
+    const own = msg.match(/[A-Z]+-[A-Z]+-\d+/) || msg.match(/code ([0-9A-Za-z?]+)/); // e.g. CTP-REMOTE-40006 / code 40041
+    rec.code = code + (e && e.status ? ' ' + e.status : '') + (own ? ' ' + (own[1] || own[0]) : ''); // e.g. "http 400 CTP-REMOTE-40006"
+  }
+
+  // ------------------------------------------------------------------------
+  // _recEnd - v1.4: finish the record (ok, result, seconds per step), keep the last CMD_LOG.keep in the store, show it
+  // as "Last command" and in the app log. Never throws (a record must never break a command).
+  // ------------------------------------------------------------------------
+  async _recEnd(rec, ok, result) {
+    try {
+      const endMs = Date.now();                                  // finished
+      const iso = (ms) => (ms ? new Date(ms).toISOString() : null); // UTC time text
+      const sec = (a, b) => (a && b ? Math.round((b - a) / 100) / 10 : null); // seconds, 0.1 s
+      if (!rec.answer) rec.answer = 'not sent';                  // refused by the app before sending
+      if (!rec.confirm || rec.confirm === 'waiting') rec.confirm = rec.answer === 'not sent' ? 'not sent' // never left Homey
+        : rec.answer === 'accepted' && rec.confirm === 'waiting' ? 'not confirmed' : 'not checked'; // no car check for this one
+      const out = { command: rec.command, name: rec.name, source: rec.source, ok: ok === true,
+        pressedAt: iso(rec.pressedMs), sentAt: iso(rec.sentMs), answeredAt: iso(rec.answeredMs), answer: rec.answer,
+        code: rec.code, requestNo: rec.requestNo, confirm: rec.confirm, confirmedAt: iso(rec.confirmedMs),
+        carReportAt: rec.carReportAt, endedAt: iso(endMs),
+        seconds: { pressedToSent: sec(rec.pressedMs, rec.sentMs), sentToAnswer: sec(rec.sentMs, rec.answeredMs),
+          sentToConfirmed: sec(rec.sentMs, rec.confirmedMs), total: sec(rec.pressedMs, endMs) },
+        result: String(result || '').slice(0, CMD_LOG.resultMax) };
+      const prev = this._get('cmdLog', null);                    // earlier records (newest last)
+      const list = (Array.isArray(prev) ? prev : []).concat([out]).slice(-CMD_LOG.keep);
+      await this._set('cmdLog', list);
+      this.log('Toyota command record:', JSON.stringify(out));
+      const kind = out.confirm === 'confirmed' ? 'confirmed' : out.confirm === 'not confirmed' ? 'unconfirmed'
+        : out.answer === 'accepted' ? 'accepted' : out.answer === 'no answer' ? 'noanswer' : out.answer === 'not sent' ? 'notsent' : 'refused';
+      const s = kind === 'confirmed' ? out.seconds.sentToConfirmed : kind === 'unconfirmed' ? out.seconds.total : out.seconds.sentToAnswer; // seconds shown
+      const text = this._t('rec.' + kind, { cmd: out.name, s: s === null ? '?' : Math.round(s), src: this._t('rec.src.' + out.source), time: this._hhmm(rec.pressedMs) });
+      if (this.hasCapability('toyota_last_command')) await this.setCapabilityValue('toyota_last_command', text).catch((e) => this.error('Last command', e.message));
+    } catch (e) {
+      this.error('Toyota command record not saved:', e.message);
+    }
+  }
+
+  // getCommandLog - v1.4: the command records of this car (newest last), for the app API (app.js getCommands)
+  getCommandLog() {
+    const list = this._get('cmdLog', null);                      // store value
+    return Array.isArray(list) ? list : [];
   }
 
   // ------------------------------------------------------------------------
@@ -965,8 +1068,8 @@ class ToyotaCarDevice extends Homey.Device {
   _evState(st) {
     const s = String(st || '').toLowerCase();                    // e.g. "charging", "none"
     if (!s || s === 'none') return null;
+    if (/not (plugged|connected)|unplug|disconnect|plugged.?out/.test(s)) return 'plugged_out'; // review 1 Dec #1: before "plug|connect"
     if (this._isCharging(s)) return 'plugged_in_charging';
-    if (/unplug|disconnect/.test(s)) return 'plugged_out';
     if (/wait|schedul|pause|standby|timer/.test(s)) return 'plugged_in_paused';
     if (/complete|finish|full|plug|connect/.test(s)) return 'plugged_in';
     return null;
@@ -981,6 +1084,7 @@ class ToyotaCarDevice extends Homey.Device {
     const limit = Number.isFinite(raw) ? Math.min(LOW_BATT.max, Math.max(LOW_BATT.min, raw)) : LOW_BATT.dflt; // in range
     if (limit <= 0) return false;
     if (v < limit) return true;
+    if (Number.isFinite(limitArg)) return false;                 // review 1 Dec #5: a new setting = no hysteresis
     return this.getCapabilityValue('alarm_battery') === true && v < limit + LOW_BATT.hystPct; // stays on just above
   }
 
@@ -1028,7 +1132,7 @@ class ToyotaCarDevice extends Homey.Device {
     };
     for (const cap of Object.keys(vals)) {
       if (!this.hasCapability(cap)) continue;
-      if (vals[cap] === null && this.getCapabilityValue(cap) === null) continue; // nothing new
+      if (vals[cap] === this.getCapabilityValue(cap)) continue;  // nothing new (review 1 Dec #3: same value = no write, E3)
       await this.setCapabilityValue(cap, vals[cap]).catch((e) => this.error('capability', cap, e.message));
     }
   }

@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - test/desk-test.js - desk test with a fake Homey + fake Toyota cloud - v1.3.0 - 2026-11-30 13:30
+// Toyota (com.toyota) - test/desk-test.js - desk test with a fake Homey + fake Toyota cloud - v1.4.0 - 2026-12-01 10:45
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: drivers/car (driver.js + device.js) + lib/toyota.js on the desk (no network, no Homey).
@@ -21,6 +21,9 @@
 //   stop guards, failed renewal = no login, "Last read" kept, stale read, car without doors, pairing tokens).
 // - v1.3.0 (30 Nov 2026 13:30, job "Toyota car commands"): fake remote + charging command paths (car flips its lock /
 //   charging state with a new report time); section 17 commands, gates, limits, confirmation, auto-off, hybrid car.
+// - v1.4.0 (30 Nov 2026 21:00 + 1 Dec 2026 10:45, Rene via POC): section 19 EV state, low-battery alarm, language
+//   (FAKE.lang); section 20 command record (Flow path, auto-off path, time-out, refused by Toyota / the app, no answer,
+//   pre-heat, last 50 kept, no login data, app API GET /commands, no tile buttons exist).
 // ------------------------------------------------------------------------
 // User Config:
 const HOME = { lat: 52.0, lon: 5.0 };     // fake Homey location (target: fake geolocation)
@@ -675,7 +678,7 @@ async function makeDevice(homey, driver, paired) {
     assert.ok(typeof t === 'string', 'et missing ' + k);
     assert.deepStrictEqual((t.match(/__[a-z]+__/g) || []).sort(), (e.match(/__[a-z]+__/g) || []).sort(), 'placeholders ' + k); }); });
   check('19b charging word -> Homey EV state', () => {
-    const m = { charging: 'plugged_in_charging', none: null, '': null, chargeComplete: 'plugged_in', waiting: 'plugged_in_paused', scheduled: 'plugged_in_paused', plugged: 'plugged_in', unplugged: 'plugged_out', 'not charging': null };
+    const m = { charging: 'plugged_in_charging', none: null, '': null, chargeComplete: 'plugged_in', waiting: 'plugged_in_paused', scheduled: 'plugged_in_paused', plugged: 'plugged_in', unplugged: 'plugged_out', 'not charging': null, 'not connected': 'plugged_out', 'not plugged in': 'plugged_out', 'plugged out': 'plugged_out' };
     Object.keys(m).forEach((w) => assert.strictEqual(V.d._evState(w), m[w], w)); });
   V.caps.alarm_battery = false; V.settings.low_battery_pct = 10;
   check('19c low battery: 9 % on, 10 % off, hybrid null, 0 = never', () => { assert.strictEqual(V.d._lowAlarm(9), true); assert.strictEqual(V.d._lowAlarm(10), false); assert.strictEqual(V.d._lowAlarm(null), null); V.settings.low_battery_pct = 0; assert.strictEqual(V.d._lowAlarm(3), false); V.settings.low_battery_pct = 10; });
@@ -686,6 +689,10 @@ async function makeDevice(homey, driver, paired) {
   check('19e setting raised to 30 % with 25 %: alarm on at once', () => assert.strictEqual(V.caps.alarm_battery, true));
   await V.d.onSettings({ newSettings: { low_battery_pct: 10 }, changedKeys: ['low_battery_pct'] });
   check('19f setting back to 10 %: alarm off at once', () => assert.strictEqual(V.caps.alarm_battery, false));
+  V.caps.alarm_battery = true; V.caps.measure_battery = 11;
+  await V.d.onSettings({ newSettings: { low_battery_pct: 10 }, changedKeys: ['low_battery_pct'] });
+  check('19f2 review #5: limit lowered to 10 % with 11 %: off at once (no hysteresis)', () => assert.strictEqual(V.caps.alarm_battery, false));
+  V.caps.measure_battery = 25;
   V.store.tokens = V.store.tokens || {}; cloud.charging = 'charging'; V.store.triedAt = 0; V.store.lastAt = 0;
   await V.d.read('test');
   check('19g read while charging: ev_charging_state = plugged_in_charging, alarm_battery set', () => { assert.strictEqual(V.caps.ev_charging_state, 'plugged_in_charging'); assert.ok(V.caps.alarm_battery === true || V.caps.alarm_battery === false); });
@@ -704,6 +711,57 @@ async function makeDevice(homey, driver, paired) {
   r17 = await cmd('horn');
   check('19n Flow refusal comes in Estonian', () => assert.ok(r17.startsWith('ERR ' + ET.cmd.gap.split('__')[0]), r17));
   V.settings.language = 'auto'; FAKE.lang = 'en'; V.store.cmdAt = 0;
+
+  // 20 - v1.4 command record (Rene 1 Dec: automated user test): Flow path, auto-off path, time-out, refused, API
+  const lastRec = () => V.store.cmdLog[V.store.cmdLog.length - 1] || {};
+  V.store.secAt = 0; V.store.secDay = null; V.store.cmdDay = null; cloud.rcFlip = true; cloud.rcMode = 'ok'; V.store.good.locked = false; V.store.good.at = new Date().toISOString();
+  cloud.status = { doors: { driver: { lockStatus: { status: 'unlocked' } } }, lastUpdateTimestamp: '2026-11-28T20:00:00Z' };
+  r17 = await cmd('lock');
+  let rec20 = lastRec();
+  check('20a Flow lock: record source flow, accepted, confirmed with times and seconds', () => { assert.ok(r17.includes('confirmed'), r17);
+    assert.strictEqual(rec20.command, 'lock'); assert.strictEqual(rec20.source, 'flow'); assert.strictEqual(rec20.ok, true); assert.strictEqual(rec20.answer, 'accepted');
+    assert.strictEqual(rec20.code, 'accepted'); assert.strictEqual(rec20.confirm, 'confirmed'); ['pressedAt', 'sentAt', 'answeredAt', 'confirmedAt', 'carReportAt', 'endedAt'].forEach((k) => assert.ok(rec20[k], k));
+    assert.ok(rec20.seconds.pressedToSent >= 0 && rec20.seconds.sentToAnswer >= 0 && rec20.seconds.sentToConfirmed >= 0 && rec20.seconds.total >= rec20.seconds.sentToConfirmed, JSON.stringify(rec20.seconds)); });
+  check('20a Last command shown (Flow, HH:MM)', () => assert.ok(/^Lock the car: confirmed by the car after \d+ s \(Flow, \d\d:\d\d\)$/.test(V.caps.toyota_last_command), V.caps.toyota_last_command));
+  V.store.secAt = 0; cloud.rcFlip = false; cloud.status = { doors: { driver: { lockStatus: { status: 'unlocked' } } }, lastUpdateTimestamp: '2026-11-28T20:00:00Z' }; // car does not change
+  r17 = await cmd('lock'); rec20 = lastRec();
+  check('20b time-out: accepted, "not confirmed", no confirm time, ok false', () => { assert.strictEqual(rec20.answer, 'accepted'); assert.strictEqual(rec20.confirm, 'not confirmed');
+    assert.strictEqual(rec20.confirmedAt, null); assert.strictEqual(rec20.ok, false); assert.ok(V.caps.toyota_last_command.includes('not confirmed by the car within'), V.caps.toyota_last_command); });
+  cloud.rcFlip = true; V.store.cmdAt = 0; cloud.rcMode = '40006';
+  r17 = await cmd('find'); rec20 = lastRec();
+  check("20c refused by Toyota: answer refused + code with Toyota's own code, sent", () => { assert.strictEqual(rec20.answer, 'refused'); assert.strictEqual(rec20.code, 'http 400 CTP-REMOTE-40006');
+    assert.ok(rec20.sentAt); assert.strictEqual(rec20.confirm, 'not checked'); assert.ok(V.caps.toyota_last_command.includes('refused by Toyota'), V.caps.toyota_last_command); });
+  cloud.rcMode = 'ok'; V.settings.allow_open = false;
+  r17 = await cmd('unlock'); rec20 = lastRec();
+  check('20d refused by the app: not sent, no send time', () => { assert.strictEqual(rec20.answer, 'not sent'); assert.strictEqual(rec20.sentAt, null); assert.strictEqual(rec20.confirm, 'not sent');
+    assert.ok(V.caps.toyota_last_command.includes('not sent, refused by the app'), V.caps.toyota_last_command); });
+  V.settings.allow_open = true; V.store.cmdAt = 0;
+  V.d.request = netReq; r17 = await cmd('horn'); V.d.request = request; rec20 = lastRec();
+  check('20e no answer: answer "no answer", code net', () => { assert.strictEqual(rec20.answer, 'no answer'); assert.strictEqual(rec20.code, 'net'); });
+  V.store.cmdAt = 0; V.store.secAt = 0; V.store.autoOff = {}; V.settings.light_off_min = 0.005;
+  await cmd('hazard_on'); V.store.secAt = 0; await tick(500);
+  rec20 = V.store.cmdLog.filter((x) => x.command === 'hazard_off').pop() || {};
+  check('20f lights auto-off: record source auto', () => { assert.strictEqual(rec20.source, 'auto'); assert.strictEqual(rec20.answer, 'accepted'); });
+  check('20f Last command names the automatic off', () => assert.ok(V.caps.toyota_last_command.includes('(automatic off,'), V.caps.toyota_last_command));
+  V.settings.light_off_min = 5; V.store.phStartAt = 0; V.store.phDay = null; V.store.good.at = new Date().toISOString(); V.store.good.batteryPct = 64; cloud.phMode = 'ok';
+  const r20g = await (async () => { try { await V.d.preheatCommand('start', { tempC: 21 }); return 'ok'; } catch (e) { return e.message; } })();
+  rec20 = lastRec();
+  check('20g pre-heat start (Flow): record with code 000000 + request number, not checked', () => { assert.strictEqual(r20g, 'ok');
+    assert.strictEqual(rec20.command, 'preheat_start'); assert.strictEqual(rec20.code, '000000'); assert.strictEqual(rec20.requestNo, 'R1'); assert.strictEqual(rec20.confirm, 'not checked'); });
+  for (let i = 0; i < 60; i += 1) await V.d._recEnd(V.d._recNew('horn', 'x', 'flow'), true, 'x');
+  check('20h only the last 50 records kept', () => assert.strictEqual(V.store.cmdLog.length, 50));
+  check('20i no login data in the records', () => { const j = JSON.stringify(V.store.cmdLog); assert.ok(!j.includes('pw1') && !j.includes('v@example.com')); });
+  const App = require('../app.js'); const app20 = new App(); V.d.getName = () => 'Silver';
+  app20.homey = { drivers: { getDriver: () => ({ getDevices: () => [V.d] }) }, manifest: { version: '1.4.0' } };
+  const api20 = require('../api.js');
+  const out20 = await api20.getCommands({ homey: { app: app20 }, query: { limit: '5' } });
+  const all20 = await api20.getCommands({ homey: { app: app20 }, query: {} });
+  check('20j API GET /commands: car name, limit 5, default 50, version', () => { assert.strictEqual(out20.cars[0].name, 'Silver'); assert.strictEqual(out20.cars[0].records.length, 5);
+    assert.strictEqual(all20.cars[0].records.length, 50); assert.strictEqual(out20.version, '1.4.0'); });
+  check('20k API route declared in app.json', () => assert.deepStrictEqual(manifest.api.getCommands, { method: 'GET', path: '/commands' }));
+  check('20l no tile buttons: every own capability is read-only (sources = Flow + auto-off only)', () => Object.keys(manifest.capabilities).forEach((k) => assert.strictEqual(manifest.capabilities[k].setable, false, k)));
+  const r20m = await V.d._recEnd(null, true, 'x');
+  check('20m a broken record never throws', () => assert.strictEqual(r20m, undefined));
 
   console.log('passed', passed, 'failed', failed);
   process.exit(failed ? 1 : 0);
