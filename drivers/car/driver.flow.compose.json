@@ -418,7 +418,7 @@
         "en": "Send [[command]] to the car"
       },
       "hint": {
-        "en": "Sends one remote command. Not every car supports every command; Toyota's reason is shown when the car refuses (for example windows and 'find' are refused for many European cars). Lights, horn and buzzer are not reported back by the car, so the card ends as 'accepted'. Hazard lights and headlights switched on here go off by themselves after the time in the device settings (default 5 minutes). Each command wakes the car (12 V battery) and counts toward the limits in the device settings."
+        "en": "Sends one remote command. Not every car supports every command; Toyota's reason is shown when the car refuses (for example windows and 'find' are refused for many European cars). Lights, horn and buzzer are not reported back by the car, so the card ends as 'accepted'. Hazard lights go off by themselves after about a minute (the car does this; Toyota has no 'hazard lights off'). Headlights switched on here are switched off after the time in the device settings (default 5 minutes). Each command wakes the car (12 V battery) and counts toward the limits in the device settings."
       },
       "args": [
         {
@@ -431,13 +431,7 @@
             {
               "id": "hazard_on",
               "label": {
-                "en": "Hazard lights on"
-              }
-            },
-            {
-              "id": "hazard_off",
-              "label": {
-                "en": "Hazard lights off"
+                "en": "Hazard lights on (the car turns them off itself)"
               }
             },
             {

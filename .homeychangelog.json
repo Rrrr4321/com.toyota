@@ -1,4 +1,8 @@
 {
+  "1.4.2": {
+    "en": "Hazard lights: the 'off' button and Flow choice are gone - Toyota does not accept 'hazard lights off', the car switches them off by itself after about a minute. Lock / unlock confirmation comes sooner (first check after 4 seconds).",
+    "et": "Ohutuled: nupp ja Flow valik 'välja' on eemaldatud - Toyota ei võta käsku 'ohutuled välja' vastu, auto lülitab need ise umbes minuti pärast välja. Lukustamise kinnitus tuleb kiiremini (esimene kontroll 4 sekundi pärast)."
+  },
   "1.4.1": {
     "en": "Buttons on the device page: lock, unlock, hazard lights on / off, horn, buzzer, tailgate unlock / lock, charge now, pre-heat start / stop. They follow the same device settings and limits as the Flow cards (unlock and charging only when allowed there). Tapping the tile does nothing; battery % stays on the tile."
   },

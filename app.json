@@ -1,7 +1,7 @@
 {
   "_comment": "This file is generated. Please edit .homeycompose/app.json instead.",
   "id": "com.toyota",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "compatibility": ">=12.4.5",
   "sdk": 3,
   "runtime": "nodejs",
@@ -636,7 +636,7 @@
           "en": "Send [[command]] to the car"
         },
         "hint": {
-          "en": "Sends one remote command. Not every car supports every command; Toyota's reason is shown when the car refuses (for example windows and 'find' are refused for many European cars). Lights, horn and buzzer are not reported back by the car, so the card ends as 'accepted'. Hazard lights and headlights switched on here go off by themselves after the time in the device settings (default 5 minutes). Each command wakes the car (12 V battery) and counts toward the limits in the device settings."
+          "en": "Sends one remote command. Not every car supports every command; Toyota's reason is shown when the car refuses (for example windows and 'find' are refused for many European cars). Lights, horn and buzzer are not reported back by the car, so the card ends as 'accepted'. Hazard lights go off by themselves after about a minute (the car does this; Toyota has no 'hazard lights off'). Headlights switched on here are switched off after the time in the device settings (default 5 minutes). Each command wakes the car (12 V battery) and counts toward the limits in the device settings."
         },
         "args": [
           {
@@ -654,13 +654,7 @@
               {
                 "id": "hazard_on",
                 "label": {
-                  "en": "Hazard lights on"
-                }
-              },
-              {
-                "id": "hazard_off",
-                "label": {
-                  "en": "Hazard lights off"
+                  "en": "Hazard lights on (the car turns them off itself)"
                 }
               },
               {
@@ -922,7 +916,6 @@
         "toyota_btn_lock",
         "toyota_btn_unlock",
         "toyota_btn_hazard_on",
-        "toyota_btn_hazard_off",
         "toyota_btn_horn",
         "toyota_btn_buzzer",
         "toyota_btn_trunk_unlock",
@@ -1303,7 +1296,7 @@
                 "en": "min"
               },
               "hint": {
-                "en": "Hazard lights or headlights switched on by a Flow are switched off automatically after this time, so they cannot drain the 12 V battery (5-10 A while on). 0 = never (not advised)."
+                "en": "Headlights switched on by a Flow are switched off automatically (hazard lights switch themselves off after about a minute) after this time, so they cannot drain the 12 V battery (5-10 A while on). 0 = never (not advised)."
               }
             },
             {
@@ -1463,23 +1456,11 @@
       "uiQuickAction": false,
       "icon": "/assets/capabilities/read_status.svg"
     },
-    "toyota_btn_hazard_off": {
-      "type": "boolean",
-      "title": {
-        "en": "Hazard lights off",
-        "et": "Ohutuled välja"
-      },
-      "getable": false,
-      "setable": true,
-      "uiComponent": "button",
-      "uiQuickAction": false,
-      "icon": "/assets/capabilities/read_status.svg"
-    },
     "toyota_btn_hazard_on": {
       "type": "boolean",
       "title": {
-        "en": "Hazard lights on",
-        "et": "Ohutuled sisse"
+        "en": "Hazard lights on (the car turns them off itself)",
+        "et": "Ohutuled sisse (auto lülitab ise välja)"
       },
       "getable": false,
       "setable": true,

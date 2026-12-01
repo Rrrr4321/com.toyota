@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - test/desk-test.js - desk test with a fake Homey + fake Toyota cloud - v1.4.1 - 2026-12-01 10:30
+// Toyota (com.toyota) - test/desk-test.js - desk test with a fake Homey + fake Toyota cloud - v1.4.2 - 2026-12-01 16:40
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: drivers/car (driver.js + device.js) + lib/toyota.js on the desk (no network, no Homey).
@@ -24,6 +24,8 @@
 // - v1.4.0 (30 Nov 2026 21:00 + 1 Dec 2026 10:45, Rene via POC): section 19 EV state, low-battery alarm, language
 //   (FAKE.lang); section 20 command record (Flow path, auto-off path, time-out, refused by Toyota / the app, no answer,
 //   pre-heat, last 50 kept, no login data, app API GET /commands, no tile buttons exist).
+// - v1.4.2 (1 Dec 2026 16:40): auto-off tests use the headlights (hazard lights have no off any more); section 22
+//   hazard-off refused without sending, no hazard auto-off, old hazard-off button removed, early confirmation reads.
 // - v1.4.1 (1 Dec 2026 10:30): section 21 device-page buttons (each -> its command, record source button, gate off =
 //   refusal thrown, tile has no quick action, a long confirmation does not hold the press).
 // ------------------------------------------------------------------------
@@ -154,7 +156,8 @@ async function makeDevice(homey, driver, paired) {
     homey, driver, request,
     getSetting: (k) => settings[k], getData: () => paired.data,
     getStoreValue: (k) => store[k], setStoreValue: async (k, v) => { store[k] = v; }, unsetStoreValue: async (k) => { delete store[k]; },
-    hasCapability: () => true, getCapabilityValue: (k) => (k in caps ? caps[k] : null),
+    removed: [], hasCapability(k) { return !this.removed.includes(k); }, removeCapability: async function (k) { this.removed.push(k); }, // v1.4.2 fake
+    getCapabilityValue: (k) => (k in caps ? caps[k] : null),
     setCapabilityValue: async (k, v) => { caps[k] = v; },
     setWarning: async (t) => { warn.text = t; }, unsetWarning: async () => { warn.text = null; },
     listeners: {}, registerCapabilityListener(cap, fn) { this.listeners[cap] = fn; }, // v1.4.1 fake
@@ -550,7 +553,7 @@ async function makeDevice(homey, driver, paired) {
   r17 = await cmd('horn');
   check('17i battery 10 %: normal command refused', () => { assert.ok(r17.includes('10 %'), r17); assert.strictEqual(cloud.rcBodies.length, n17); });
   V.store.secAt = 0;
-  r17 = await cmd('hazard_off');
+  r17 = await cmd('trunk_lock');
   check('17i battery 10 %: securing command still sent', () => assert.ok(r17.includes('accepted'), r17));
   V.store.good.batteryPct = 64; V.store.cmdAt = 0; cloud.rcMode = '40006';
   r17 = await cmd('find');
@@ -579,10 +582,10 @@ async function makeDevice(homey, driver, paired) {
   let e17 = null; try { await createToyota({ username: 'x', password: 'y', vin: 'VIN1', tokens: V.store.tokens, request }).remote('self-destruct'); } catch (x) { e17 = x; }
   check('17r lib refuses a command outside REMOTE_COMMANDS', () => assert.ok(e17 && e17.message.includes('unknown command')));
   V.store.cmdAt = 0; V.settings.light_off_min = 0.005;      // 0.3 s in the desk test
-  r17 = await cmd('hazard_on');
-  check('17s hazard on: auto-off armed', () => { assert.ok(r17.includes('accepted'), r17); assert.ok(V.store.autoOff.hazard_off > 0); });
+  r17 = await cmd('headlight_on');
+  check('17s headlights on: auto-off armed', () => { assert.ok(r17.includes('accepted'), r17); assert.ok(V.store.autoOff.headlight_off > 0); });
   V.store.secAt = 0; await tick(500);
-  check('17s hazard off sent automatically, pending cleared', () => { assert.strictEqual(lastBody().command, 'hazard-off'); assert.ok(!V.store.autoOff.hazard_off); });
+  check('17s headlights off sent automatically, pending cleared', () => { assert.strictEqual(lastBody().command, 'headlight-off'); assert.ok(!V.store.autoOff.headlight_off); });
   V.store.cmdAt = 0; V.settings.light_off_min = 5;
   await cmd('headlight_on'); V.store.secAt = 0;
   await cmd('headlight_off');
@@ -629,20 +632,20 @@ async function makeDevice(homey, driver, paired) {
   check('18a B1: five horns at once = ONE sent, four refused by the gap', () => { assert.strictEqual(cloud.rcBodies.length - n18, 1);
     assert.strictEqual(many.filter((x) => String(x).includes('accepted')).length, 1); });
   V.store.secAt = 0; const n18b = cloud.rcBodies.length;
-  await Promise.all([1, 2, 3].map(() => cmd('hazard_off')));
-  check('18b B1: three hazard-offs at once = ONE sent (lock / off gap)', () => assert.strictEqual(cloud.rcBodies.length - n18b, 1));
+  await Promise.all([1, 2, 3].map(() => cmd('trunk_lock')));
+  check('18b B1: three tailgate locks at once = ONE sent (lock / off gap)', () => assert.strictEqual(cloud.rcBodies.length - n18b, 1));
   V.store.cmdAt = 0; V.store.autoOff = {}; await cmd('hazard_on'); V.store.cmdAt = 0; await cmd('headlight_on');
-  check('18c S2: two lights = two pending offs', () => { assert.ok(V.store.autoOff.hazard_off > 0); assert.ok(V.store.autoOff.headlight_off > 0); });
-  V.store.secAt = Date.now(); V.settings.secure_gap_s = 5; V.d._clearOff('hazard_off'); V.d._clearOff('headlight_off');
-  await V.d._runOff('hazard_off');
-  check('18d S1: off refused by the app (gap) = tried again later, nothing sent, still pending', () => { assert.ok(V.store.autoOff.hazard_off > 0); assert.ok(V.d.offTimers.hazard_off); });
-  V.d._clearOff('hazard_off'); V.store.secAt = 0; cloud.rcMode = '40006';
-  await V.d._runOff('hazard_off'); V.d._clearOff('hazard_off'); V.store.secAt = 0;
-  await V.d._runOff('hazard_off');
-  check('18e S1: off refused by Toyota twice = warning, pending dropped', () => { assert.ok(!V.store.autoOff.hazard_off); assert.ok(V.warn.text && V.warn.text.includes('Hazard lights off'), V.warn.text); assert.strictEqual(V.store.offWarn, true); });
+  check('18c S2 (v1.4.2): hazard + headlights = only the headlights get an off', () => { assert.ok(!V.store.autoOff.hazard_off); assert.ok(V.store.autoOff.headlight_off > 0); });
+  V.store.secAt = Date.now(); V.settings.secure_gap_s = 5; V.d._clearOff('headlight_off');
+  await V.d._runOff('headlight_off');
+  check('18d S1: off refused by the app (gap) = tried again later, nothing sent, still pending', () => { assert.ok(V.store.autoOff.headlight_off > 0); assert.ok(V.d.offTimers.headlight_off); });
+  V.d._clearOff('headlight_off'); V.store.secAt = 0; cloud.rcMode = '40006';
+  await V.d._runOff('headlight_off'); V.d._clearOff('headlight_off'); V.store.secAt = 0;
+  await V.d._runOff('headlight_off');
+  check('18e S1: off refused by Toyota twice = warning, pending dropped', () => { assert.ok(!V.store.autoOff.headlight_off); assert.ok(V.warn.text && V.warn.text.includes('Headlights off'), V.warn.text); assert.strictEqual(V.store.offWarn, true); });
   cloud.rcMode = 'ok'; V.store.triedAt = 0; await V.d.read('test');
-  check('18e S1: the warning stays after a good read', () => assert.ok(V.warn.text && V.warn.text.includes('Hazard lights off')));
-  V.store.secAt = 0; await cmd('hazard_off');
+  check('18e S1: the warning stays after a good read', () => assert.ok(V.warn.text && V.warn.text.includes('Headlights off')));
+  V.store.secAt = 0; await cmd('headlight_off');
   check('18e S1: a working off clears the warning', () => { assert.strictEqual(V.warn.text, null); assert.strictEqual(V.store.offWarn, false); });
   V.store.offWarn = true; V.store.offWarnAt = Date.now() - 120000; await V.d.setWarning('Hazard lights off test'); V.store.triedAt = 0; await V.d.read('test');
   check('18f v1.3.2: the next good read a minute later drops the warning (shown once)', () => { assert.strictEqual(V.warn.text, null); assert.strictEqual(V.store.offWarn, false); });
@@ -669,8 +672,9 @@ async function makeDevice(homey, driver, paired) {
   r17 = await cmd('lock'); V.d.busy = false;
   check('18k setting cmd_busy_wait_s 0: busy = refused at once', () => assert.strictEqual(r17, 'ERR ' + EN.read.busy));
   V.settings.cmd_busy_wait_s = 20;
-  const D18 = await makeDevice(homey, driver, { data: { id: 'VIN1' }, settings: { username: 'v@example.com', password: 'pw1', vin: 'VIN1' }, store: { autoOff: { hazard_off: Date.now() - 1000 } } });
-  check('18l auto-off re-armed at start from the store', () => assert.ok(D18.d.offTimers && 'hazard_off' in D18.d.offTimers)); // fake timer id is 0 during onInit
+  const D18 = await makeDevice(homey, driver, { data: { id: 'VIN1' }, settings: { username: 'v@example.com', password: 'pw1', vin: 'VIN1' }, store: { autoOff: { headlight_off: Date.now() - 1000, hazard_off: Date.now() - 1000 } } });
+  check('18l auto-off re-armed at start from the store', () => assert.ok(D18.d.offTimers && 'headlight_off' in D18.d.offTimers)); // fake timer id is 0 during onInit
+  check('18l v1.4.2: a hazard_off left by 1.4.1 is not re-armed', () => assert.ok(!('hazard_off' in D18.d.offTimers)));
   D18.d._stop();
 
   // 19 - v1.4: EV charging state, low-battery alarm, language
@@ -742,8 +746,8 @@ async function makeDevice(homey, driver, paired) {
   V.d.request = netReq; r17 = await cmd('horn'); V.d.request = request; rec20 = lastRec();
   check('20e no answer: answer "no answer", code net', () => { assert.strictEqual(rec20.answer, 'no answer'); assert.strictEqual(rec20.code, 'net'); });
   V.store.cmdAt = 0; V.store.secAt = 0; V.store.autoOff = {}; V.settings.light_off_min = 0.005;
-  await cmd('hazard_on'); V.store.secAt = 0; await tick(500);
-  rec20 = V.store.cmdLog.filter((x) => x.command === 'hazard_off').pop() || {};
+  await cmd('headlight_on'); V.store.secAt = 0; await tick(500);
+  rec20 = V.store.cmdLog.filter((x) => x.command === 'headlight_off').pop() || {};
   check('20f lights auto-off: record source auto', () => { assert.strictEqual(rec20.source, 'auto'); assert.strictEqual(rec20.answer, 'accepted'); });
   check('20f Last command names the automatic off', () => assert.ok(V.caps.toyota_last_command.includes('(automatic off,'), V.caps.toyota_last_command));
   V.settings.light_off_min = 5; V.store.phStartAt = 0; V.store.phDay = null; V.store.good.at = new Date().toISOString(); V.store.good.batteryPct = 64; cloud.phMode = 'ok';
@@ -775,7 +779,7 @@ async function makeDevice(homey, driver, paired) {
 
   // 21 - v1.4.1 device-page buttons
   const press = async (k) => { try { await V.d.listeners['toyota_btn_' + k](true); return 'ok'; } catch (e) { return 'ERR ' + e.message; } };
-  check('21a every button has a listener and a declared capability', () => ['lock', 'unlock', 'hazard_on', 'hazard_off', 'horn', 'buzzer', 'trunk_unlock', 'trunk_lock', 'charge_now', 'preheat_start', 'preheat_stop']
+  check('21a every button has a listener and a declared capability', () => ['lock', 'unlock', 'hazard_on', 'horn', 'buzzer', 'trunk_unlock', 'trunk_lock', 'charge_now', 'preheat_start', 'preheat_stop']
     .forEach((k) => { assert.ok(typeof V.d.listeners['toyota_btn_' + k] === 'function', k); assert.ok(drv.capabilities.includes('toyota_btn_' + k), k); }));
   check('21b tile not pressable: no onoff, every button uiQuickAction false + uiComponent button', () => { assert.ok(!drv.capabilities.includes('onoff'));
     drv.capabilities.filter((c) => c.startsWith('toyota_btn_')).forEach((c) => { const m = manifest.capabilities[c]; assert.strictEqual(m.uiQuickAction, false, c); assert.strictEqual(m.uiComponent, 'button', c); assert.strictEqual(m.setable, true, c); }); });
@@ -793,7 +797,7 @@ async function makeDevice(homey, driver, paired) {
   check('21e charge now button with allow_charge off: refusal', () => assert.ok(b21.includes("'Allow charging commands'"), b21));
   b21 = await press('trunk_unlock');
   check('21f tailgate unlock button with allow_open off: refusal', () => assert.ok(b21.includes("'Allow unlock and opening'"), b21));
-  const want21 = { horn: 'sound-horn', buzzer: 'buzzer-warning', hazard_on: 'hazard-on', hazard_off: 'hazard-off', trunk_lock: 'trunk-lock' };
+  const want21 = { horn: 'sound-horn', buzzer: 'buzzer-warning', hazard_on: 'hazard-on', trunk_lock: 'trunk-lock' };
   V.settings.light_off_min = 0; V.settings.cmd_gap_min = 0; V.settings.cmd_daily_max = 50;
   for (const k of Object.keys(want21)) {
     V.store.secAt = 0; V.store.cmdAt = 0; b21 = await press(k); rec21 = lastRec();
@@ -823,6 +827,29 @@ async function makeDevice(homey, driver, paired) {
   const p21n = press('horn'); setTimeout(() => { V.d.busy = false; V.store.cmdAt = Date.now(); }, 1500); b21 = await p21n; // a read ends after 1.5 s, a command just ran
   check('21n busy at the press: the gap refusal still shows on the press (not ok)', () => { assert.ok(b21.startsWith('ERR') && b21.includes('less than'), b21); assert.ok(Date.now() - t21n < 8000); });
   V.settings.cmd_busy_wait_s = 20; V.store.cmdAt = 0;
+
+  // 22 - v1.4.2 hazard lights have no off (Toyota EU CTP-REMOTE-40006); early confirmation reads
+  V.store.secAt = 0; V.store.secDay = null; const n22 = cloud.rcBodies.length;
+  r17 = await cmd('hazard_off'); let rec22 = lastRec();
+  check('22a hazard off (old Flow): refused with the reason, nothing sent, recorded not sent, lock / off count untouched', () => {
+    assert.strictEqual(r17, 'ERR ' + EN.cmd.nohazardoff); assert.strictEqual(cloud.rcBodies.length, n22); assert.strictEqual(rec22.answer, 'not sent'); assert.strictEqual(V.store.secDay, null); });
+  V.store.cmdAt = 0; V.store.autoOff = {}; V.settings.light_off_min = 5;
+  r17 = await cmd('hazard_on');
+  check('22b hazard on: sent, no automatic off', () => { assert.ok(r17.includes('accepted'), r17); assert.strictEqual(lastBody().command, 'hazard-on'); assert.ok(!V.store.autoOff.hazard_off); assert.ok(!(V.d.offTimers || {}).hazard_off); });
+  check('22c no hazard-off button: not declared, no listener, no Flow choice', () => { assert.ok(!drv.capabilities.includes('toyota_btn_hazard_off'));
+    assert.ok(!V.d.listeners.toyota_btn_hazard_off); assert.ok(!manifest.capabilities.toyota_btn_hazard_off);
+    const card = manifest.flow.actions.find((a) => a.id === 'car_command'); assert.ok(!card.args.find((x) => x.name === 'command').values.some((v) => v.id === 'hazard_off')); });
+  check('22d an old device loses its hazard-off button at start', () => assert.ok(V.d.removed.includes('toyota_btn_hazard_off')));
+  check('22e et text for the refusal', () => assert.ok(ET.cmd.nohazardoff && ET.cmd.nohazardoff.length > 20));
+  V.d.cmdPollMs = 2000; V.d.cmdEarlyMs = [150, 300]; V.d.cmdConfirmMs = 5000; V.store.secAt = 0; V.store.good.locked = false; cloud.rcFlip = true;
+  cloud.status = { doors: { driver: { lockStatus: { status: 'unlocked' } } }, lastUpdateTimestamp: '2026-11-28T20:00:00Z' };
+  const t22 = Date.now(); r17 = await cmd('lock'); const took22 = Date.now() - t22;
+  check('22f early confirmation read: lock confirmed at the first early check, well before the poll step', () => { assert.ok(r17.includes('confirmed'), r17); assert.ok(took22 < 1500, took22); });
+  V.store.secAt = 0; cloud.rcFlip = false; cloud.status = { doors: { driver: { lockStatus: { status: 'unlocked' } } }, lastUpdateTimestamp: '2026-11-28T20:00:00Z' }; V.store.good.locked = false;
+  V.d.cmdConfirmMs = 2500; let reads22 = 0; const rd22 = async (o) => { if (!o.url.includes('/remote/command')) reads22 += 1; return request(o); };
+  V.d.request = rd22; r17 = await cmd('lock'); V.d.request = request;
+  check('22g not confirmed: early checks + poll step + last check, ends not confirmed', () => { assert.ok(r17.includes('did not report'), r17); assert.ok(reads22 >= 3 && reads22 <= 8, reads22); });
+  cloud.rcFlip = true; V.d.cmdPollMs = 20; V.d.cmdEarlyMs = null; V.d.cmdConfirmMs = 400;
 
   console.log('passed', passed, 'failed', failed);
   process.exit(failed ? 1 : 0);
