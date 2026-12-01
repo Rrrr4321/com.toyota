@@ -71,6 +71,7 @@
       "charge_now": "Lae kohe",
       "charge_timer": "Määra auto järgmine laadimine"
     },
+    "nohazardoff": "Toyotal pole käsku 'ohutuled välja' – auto lülitab ohutuled ise umbes minuti pärast välja. Midagi ei saadetud.",
     "offfailed": "__cmd__ ei õnnestunud automaatselt saata – kontrolli auto tulesid.",
     "badtime": "Vali päev ja algusaeg (ning lõpuaeg valiku 'with end time' puhul)."
   },

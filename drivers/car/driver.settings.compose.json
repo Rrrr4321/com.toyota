@@ -313,7 +313,7 @@
           "en": "min"
         },
         "hint": {
-          "en": "Hazard lights or headlights switched on by a Flow are switched off automatically after this time, so they cannot drain the 12 V battery (5-10 A while on). 0 = never (not advised)."
+          "en": "Headlights switched on by a Flow are switched off automatically (hazard lights switch themselves off after about a minute) after this time, so they cannot drain the 12 V battery (5-10 A while on). 0 = never (not advised)."
         }
       },
       {

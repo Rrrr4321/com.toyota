@@ -71,6 +71,7 @@
       "charge_now": "Charge now",
       "charge_timer": "Set the car's next charge"
     },
+    "nohazardoff": "Toyota has no 'hazard lights off' command - the car switches its hazard lights off by itself after about a minute. Nothing was sent.",
     "offfailed": "__cmd__ could not be sent automatically - check the car's lights.",
     "badtime": "Choose a day and a start time (and an end time for 'with end time')."
   },

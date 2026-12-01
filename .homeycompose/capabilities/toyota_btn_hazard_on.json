@@ -1,8 +1,8 @@
 {
   "type": "boolean",
   "title": {
-    "en": "Hazard lights on",
-    "et": "Ohutuled sisse"
+    "en": "Hazard lights on (the car turns them off itself)",
+    "et": "Ohutuled sisse (auto lülitab ise välja)"
   },
   "getable": false,
   "setable": true,

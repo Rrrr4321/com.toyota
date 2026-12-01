@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - drivers/car/device.js - one car, read + car commands - v1.4.1 - 2026-12-01 10:30
+// Toyota (com.toyota) - drivers/car/device.js - one car, read + car commands - v1.4.2 - 2026-12-01 16:40
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: one Toyota (by VIN) through the MyToyota Europe cloud (lib/toyota.js, read only, never wakes the car).
@@ -46,6 +46,10 @@
 //   tailgate unlock / lock, charge now, pre-heat start / stop. A press runs the SAME command path as the Flow cards
 //   (same gates, limits, record - source "button"); a refusal is shown as the press's error. The tile itself has no
 //   quick action (no onoff; every button has uiQuickAction false), so a tap on the tile only opens the device.
+// - v1.4.2: no "hazard lights off" - Toyota Europe refuses it (CTP-REMOTE-40006) and the car switches its hazard
+//   lights off by itself after about a minute. The off button is removed, the Flow value is refused without sending,
+//   hazard lights get no automatic off. Confirmation reads start earlier: at +4 s and +7 s after sending, then every
+//   "cmd_poll_s" seconds (cached reads, never wake the car).
 // ------------------------------------------------------------------------
 // Arguments:
 // - Device settings: username (e-mail), password, interval (min), lock_interval (min, v1.1.1), home_radius (m),
@@ -105,6 +109,12 @@
 //   so Estonian is chosen by hand. Kept: alarm on BELOW the setting (as its label says); a language change shows in
 //   texts from the next read on. Second review (record): 429 / login problem shown as "failed" (rec.error), the
 //   not-confirmed seconds count from sending, records saved one at a time per car (no lost record).
+// - v1.4.2 (1 Dec 2026 16:40, Vahur's button test 16:14 via POC): hazard_off refused by Toyota (HTTP 400
+//   CTP-REMOTE-40006, same for bZ4X users of the HA Toyota integration, pytoyoda/ha_toyota issue 471); the car turned
+//   the hazard lights off itself within ~85 s. COMMANDS.hazard_off.none = refused locally (never sent), button
+//   toyota_btn_hazard_off removed from old devices (RETIRED_CAPS), AUTO_OFF pair hazard_on dropped, a pending
+//   hazard_off from 1.4.1 is ignored. Lock confirmed only at 10.9 s although the car reported at +4 s: _confirm now
+//   checks at CMD.earlyMs (+4 s, +7 s) before the normal poll step.
 // - v1.4.1 (1 Dec 2026 10:30, Rene via POC): device-page buttons (BUTTONS, _button), record source "button", setting
 //   button_preheat_temp; the tile is not pressable (no quick action). A press waits at most BTN.waitMs for Toyota's
 //   answer (the car's confirmation can take 2 min; its result then shows in "Last command"). Second-agent review
@@ -163,7 +173,7 @@ const COMMANDS = {
   trunk_lock: { api: 'remote', value: 'trunk-lock', secure: true, gate: null, confirm: null, name: 'Lock the tailgate' },
   trunk_unlock: { api: 'remote', value: 'trunk-unlock', secure: false, gate: 'allow_open', confirm: null, name: 'Unlock the tailgate' },
   hazard_on: { api: 'remote', value: 'hazard-on', secure: false, gate: null, confirm: null, name: 'Hazard lights on' },
-  hazard_off: { api: 'remote', value: 'hazard-off', secure: true, gate: null, confirm: null, name: 'Hazard lights off' },
+  hazard_off: { api: 'remote', value: 'hazard-off', secure: true, gate: null, confirm: null, name: 'Hazard lights off', none: 'cmd.nohazardoff' }, // v1.4.2: Toyota EU refuses it - never sent
   headlight_on: { api: 'remote', value: 'headlight-on', secure: false, gate: null, confirm: null, name: 'Headlights on' },
   headlight_off: { api: 'remote', value: 'headlight-off', secure: true, gate: null, confirm: null, name: 'Headlights off' },
   horn: { api: 'remote', value: 'sound-horn', secure: false, gate: null, confirm: null, name: 'Sound the horn' },
@@ -188,9 +198,10 @@ const CMD = {
   pollDefault: 10, pollMin: 5, pollMax: 60,         // seconds between cached checks while waiting (setting cmd_poll_s; never wakes the car)
   busyDefault: 20, busyMin: 0, busyMax: 60,         // seconds a command waits for a running read (setting cmd_busy_wait_s)
   skewMs: 5000,                                     // a report up to 5 s "before" the send still counts (clock skew)
+  earlyMs: [4000, 7000],                            // v1.4.2: first confirmation reads at +4 s / +7 s (lock reported at +4 s live), then every poll step
 };
 // AUTO_OFF - target: hazard lights / headlights - the "off" command sent automatically after light_off_min (v1.3)
-const AUTO_OFF = { pairs: { hazard_on: 'hazard_off', headlight_on: 'headlight_off' }, // on -> its off
+const AUTO_OFF = { pairs: { headlight_on: 'headlight_off' }, // on -> its off (v1.4.2: no hazard pair - the car switches hazards off itself, Toyota has no hazard-off)
   dflt: 5, min: 0, max: 60,   // setting light_off_min (minutes, 0 = never)
   retryDflt: 5, retryMin: 1, retryMax: 30, // setting light_off_retry_min: keep trying this long when the app itself refuses
   retryExtraMs: 5000,         // next try = lock / off gap setting + 5 s later
@@ -204,7 +215,9 @@ const PH_STOP = { dflt: 45, min: 5, max: 120 };
 // PH_GAP - target: pre-heat start gap setting preheat_gap_min (v1.3; default 10 min = the v1.2 fixed value)
 const PH_GAP = { dflt: 10, min: 5, max: 60 };
 // BUTTONS - target: device-page buttons (capability toyota_btn_<key>) -> the command each press runs (v1.4.1)
-const BUTTONS = ['lock', 'unlock', 'hazard_on', 'hazard_off', 'horn', 'buzzer', 'trunk_unlock', 'trunk_lock', 'charge_now', 'preheat_start', 'preheat_stop'];
+const BUTTONS = ['lock', 'unlock', 'hazard_on', 'horn', 'buzzer', 'trunk_unlock', 'trunk_lock', 'charge_now', 'preheat_start', 'preheat_stop'];
+// RETIRED_CAPS - target: capabilities of older versions removed at start (v1.4.2: hazard-off button, Toyota EU refuses it)
+const RETIRED_CAPS = ['toyota_btn_hazard_off'];
 // BTN - target: device-page buttons: waitMs = how long a press waits for the answer before it returns (the result
 // still lands in "Last command"); temp = setting button_preheat_temp range / default (°C)
 const BTN = { waitMs: 8000, tempDflt: 21, busyS: 6 };          // busyS: a press waits at most this for a running read (review: refusals still show on the press)
@@ -233,6 +246,9 @@ class ToyotaCarDevice extends Homey.Device {
     this.busy = false;                                           // a read is running
     for (const cap of NEW_CAPS) {                                // v1.1: devices paired with 1.0.x
       if (!this.hasCapability(cap)) await this.addCapability(cap).catch((e) => this.error('addCapability', cap, e.message));
+    }
+    for (const cap of RETIRED_CAPS) {                            // v1.4.2: buttons of older versions
+      if (this.hasCapability(cap)) await this.removeCapability(cap).catch((e) => this.error('removeCapability', cap, e.message));
     }
     BUTTONS.forEach((k) => {                                     // v1.4.1: device-page buttons
       if (this.hasCapability('toyota_btn_' + k)) this.registerCapabilityListener('toyota_btn_' + k, (v) => (v === false ? null : this._button(k))); // review: only a press (true) acts
@@ -738,8 +754,11 @@ class ToyotaCarDevice extends Homey.Device {
   _offMap() {
     const m = this._get('autoOff', null);                        // store value
     if (!m || typeof m !== 'object') return {};
-    if (m.key) return { [m.key]: Number(m.at) || Date.now() };   // shape of an early 1.3 build
-    return m;
+    const all = m.key ? { [m.key]: Number(m.at) || Date.now() } : m; // shape of an early 1.3 build, else the map
+    const offs = Object.values(AUTO_OFF.pairs);                  // v1.4.2: only offs that still exist (a 1.4.1 hazard_off is dropped)
+    const out = {};                                              // kept pending offs
+    Object.keys(all).forEach((k) => { if (offs.includes(k)) out[k] = all[k]; });
+    return out;
   }
 
   // _clearOff - v1.3: stop the timer of one pending off
@@ -819,6 +838,7 @@ class ToyotaCarDevice extends Homey.Device {
     if (block && block === this._loginKey()) throw this._local(this._t('warn.login'));
     if (Date.now() < Number(this._get('deniedUntil', 0))) throw this._local(this._t('warn.denied'));
     if (c.gate && this.getSetting(c.gate) !== true) throw this._local(this._t('cmd.gate.' + c.gate, { cmd: label }));
+    if (c.none) throw this._local(this._t(c.none));             // v1.4.2: Toyota has no such command (never sent)
     if (c.value === 'RESERVE_CHARGE') {                          // review S8: a wrong time is refused before it counts
       try { chargeReservation(opts.reservation); } catch (e) { throw this._local(this._t('cmd.badtime')); }
     }
@@ -899,8 +919,10 @@ class ToyotaCarDevice extends Homey.Device {
       return new Error(this._t('cmd.unconfirmed', { cmd: label, s: Math.round(waitMs / 1000) }) + (why ? ' (' + why + ')' : '')); };
     const confirmed = (at) => { if (rec) { rec.confirm = 'confirmed'; rec.confirmedMs = Date.now(); rec.carReportAt = at || null; } // v1.4 record
       return this._t('cmd.confirmed', { cmd: label, s: Math.round((Date.now() - sentAt) / 1000) }); };
+    const early = (this.cmdEarlyMs || CMD.earlyMs).filter((ms) => ms < stepMs); // v1.4.2: early checks (ms after sending); cmdEarlyMs = desk tests only
     while (Date.now() < until && !this.deleted) {
-      await new Promise((res) => this.homey.setTimeout(res, Math.max(0, Math.min(stepMs, until - Date.now())))); // review nit: never past the wait
+      const nextMs = early.length ? Math.max(0, sentAt + early.shift() - Date.now()) : stepMs; // v1.4.2: +4 s / +7 s first, then the poll step
+      await new Promise((res) => this.homey.setTimeout(res, Math.max(0, Math.min(nextMs, until - Date.now())))); // review nit: never past the wait
       try {
         if (c.confirm === 'charging') {
           const ch = await client.readCharge();                  // one cached GET
