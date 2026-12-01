@@ -114,7 +114,8 @@
 //   the hazard lights off itself within ~85 s. COMMANDS.hazard_off.none = refused locally (never sent), button
 //   toyota_btn_hazard_off removed from old devices (RETIRED_CAPS), AUTO_OFF pair hazard_on dropped, a pending
 //   hazard_off from 1.4.1 is ignored. Lock confirmed only at 10.9 s although the car reported at +4 s: _confirm now
-//   checks at CMD.earlyMs (+4 s, +7 s) before the normal poll step.
+//   checks at CMD.earlyMs (+4 s, +7 s) before the normal poll step. Second-agent review same day: no serious
+//   findings; early checks already past (Toyota answered late) are skipped, not run back to back.
 // - v1.4.1 (1 Dec 2026 10:30, Rene via POC): device-page buttons (BUTTONS, _button), record source "button", setting
 //   button_preheat_temp; the tile is not pressable (no quick action). A press waits at most BTN.waitMs for Toyota's
 //   answer (the car's confirmation can take 2 min; its result then shows in "Last command"). Second-agent review
@@ -919,7 +920,7 @@ class ToyotaCarDevice extends Homey.Device {
       return new Error(this._t('cmd.unconfirmed', { cmd: label, s: Math.round(waitMs / 1000) }) + (why ? ' (' + why + ')' : '')); };
     const confirmed = (at) => { if (rec) { rec.confirm = 'confirmed'; rec.confirmedMs = Date.now(); rec.carReportAt = at || null; } // v1.4 record
       return this._t('cmd.confirmed', { cmd: label, s: Math.round((Date.now() - sentAt) / 1000) }); };
-    const early = (this.cmdEarlyMs || CMD.earlyMs).filter((ms) => ms < stepMs); // v1.4.2: early checks (ms after sending); cmdEarlyMs = desk tests only
+    const early = (this.cmdEarlyMs || CMD.earlyMs).filter((ms) => ms < stepMs && sentAt + ms > Date.now()); // v1.4.2: early checks (ms after sending) still ahead (review: a slow answer skips them); cmdEarlyMs = desk tests only
     while (Date.now() < until && !this.deleted) {
       const nextMs = early.length ? Math.max(0, sentAt + early.shift() - Date.now()) : stepMs; // v1.4.2: +4 s / +7 s first, then the poll step
       await new Promise((res) => this.homey.setTimeout(res, Math.max(0, Math.min(nextMs, until - Date.now())))); // review nit: never past the wait

@@ -848,7 +848,7 @@ async function makeDevice(homey, driver, paired) {
   V.store.secAt = 0; cloud.rcFlip = false; cloud.status = { doors: { driver: { lockStatus: { status: 'unlocked' } } }, lastUpdateTimestamp: '2026-11-28T20:00:00Z' }; V.store.good.locked = false;
   V.d.cmdConfirmMs = 2500; let reads22 = 0; const rd22 = async (o) => { if (!o.url.includes('/remote/command')) reads22 += 1; return request(o); };
   V.d.request = rd22; r17 = await cmd('lock'); V.d.request = request;
-  check('22g not confirmed: reads at both early checks then the poll step (3 rounds), ends not confirmed', () => { assert.ok(r17.includes('did not report'), r17); assert.ok(reads22 >= 3 && reads22 <= 8, reads22); });
+  check('22g not confirmed: early checks + poll step + last check, ends not confirmed', () => { assert.ok(r17.includes('did not report'), r17); assert.ok(reads22 >= 3 && reads22 <= 8, reads22); });
   cloud.rcFlip = true; V.d.cmdPollMs = 20; V.d.cmdEarlyMs = null; V.d.cmdConfirmMs = 400;
 
   console.log('passed', passed, 'failed', failed);
