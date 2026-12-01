@@ -83,7 +83,8 @@
     "notsent": "__cmd__: not sent, refused by the app (__src__, __time__)",
     "src": {
       "flow": "Flow",
-      "auto": "automatic off"
+      "auto": "automatic off",
+      "button": "button"
     },
     "name": {
       "preheat_start": "Start pre-heat",

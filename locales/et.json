@@ -83,7 +83,8 @@
     "notsent": "__cmd__: saatmata, äpp keeldus (__src__, __time__)",
     "src": {
       "flow": "Flow",
-      "auto": "automaatne väljalülitus"
+      "auto": "automaatne väljalülitus",
+      "button": "nupp"
     },
     "name": {
       "preheat_start": "Eelsoojenduse käivitus",

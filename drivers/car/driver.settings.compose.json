@@ -409,6 +409,22 @@
         "hint": {
           "en": "A command waits this long when a read or another command is still running, then gives up. Safe: 20 seconds."
         }
+      },
+      {
+        "id": "button_preheat_temp",
+        "type": "number",
+        "label": {
+          "en": "Pre-heat button temperature"
+        },
+        "value": 21,
+        "min": 16,
+        "max": 30,
+        "units": {
+          "en": "°C"
+        },
+        "hint": {
+          "en": "The \"Start pre-heat\" button on the device page asks the car for this cabin temperature. The pre-heat limits above apply. Default 21 °C."
+        }
       }
     ]
   }

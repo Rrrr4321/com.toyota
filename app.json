@@ -1,7 +1,7 @@
 {
   "_comment": "This file is generated. Please edit .homeycompose/app.json instead.",
   "id": "com.toyota",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "compatibility": ">=12.4.5",
   "sdk": 3,
   "runtime": "nodejs",
@@ -918,7 +918,18 @@
         "toyota_open",
         "toyota_car_reported",
         "toyota_read_status",
-        "toyota_last_command"
+        "toyota_last_command",
+        "toyota_btn_lock",
+        "toyota_btn_unlock",
+        "toyota_btn_hazard_on",
+        "toyota_btn_hazard_off",
+        "toyota_btn_horn",
+        "toyota_btn_buzzer",
+        "toyota_btn_trunk_unlock",
+        "toyota_btn_trunk_lock",
+        "toyota_btn_charge_now",
+        "toyota_btn_preheat_start",
+        "toyota_btn_preheat_stop"
       ],
       "capabilitiesOptions": {
         "measure_battery": {
@@ -1388,6 +1399,22 @@
               "hint": {
                 "en": "A command waits this long when a read or another command is still running, then gives up. Safe: 20 seconds."
               }
+            },
+            {
+              "id": "button_preheat_temp",
+              "type": "number",
+              "label": {
+                "en": "Pre-heat button temperature"
+              },
+              "value": 21,
+              "min": 16,
+              "max": 30,
+              "units": {
+                "en": "°C"
+              },
+              "hint": {
+                "en": "The \"Start pre-heat\" button on the device page asks the car for this cabin temperature. The pre-heat limits above apply. Default 21 °C."
+              }
             }
           ]
         }
@@ -1411,6 +1438,138 @@
         "en": "Left home"
       },
       "icon": "/assets/capabilities/at_home.svg"
+    },
+    "toyota_btn_buzzer": {
+      "type": "boolean",
+      "title": {
+        "en": "Warning buzzer",
+        "et": "Hoiatussumisti"
+      },
+      "getable": false,
+      "setable": true,
+      "uiComponent": "button",
+      "uiQuickAction": false,
+      "icon": "/assets/capabilities/read_status.svg"
+    },
+    "toyota_btn_charge_now": {
+      "type": "boolean",
+      "title": {
+        "en": "Charge now",
+        "et": "Lae kohe"
+      },
+      "getable": false,
+      "setable": true,
+      "uiComponent": "button",
+      "uiQuickAction": false,
+      "icon": "/assets/capabilities/read_status.svg"
+    },
+    "toyota_btn_hazard_off": {
+      "type": "boolean",
+      "title": {
+        "en": "Hazard lights off",
+        "et": "Ohutuled välja"
+      },
+      "getable": false,
+      "setable": true,
+      "uiComponent": "button",
+      "uiQuickAction": false,
+      "icon": "/assets/capabilities/read_status.svg"
+    },
+    "toyota_btn_hazard_on": {
+      "type": "boolean",
+      "title": {
+        "en": "Hazard lights on",
+        "et": "Ohutuled sisse"
+      },
+      "getable": false,
+      "setable": true,
+      "uiComponent": "button",
+      "uiQuickAction": false,
+      "icon": "/assets/capabilities/read_status.svg"
+    },
+    "toyota_btn_horn": {
+      "type": "boolean",
+      "title": {
+        "en": "Sound the horn",
+        "et": "Anna signaali"
+      },
+      "getable": false,
+      "setable": true,
+      "uiComponent": "button",
+      "uiQuickAction": false,
+      "icon": "/assets/capabilities/read_status.svg"
+    },
+    "toyota_btn_lock": {
+      "type": "boolean",
+      "title": {
+        "en": "Lock the car",
+        "et": "Lukusta auto"
+      },
+      "getable": false,
+      "setable": true,
+      "uiComponent": "button",
+      "uiQuickAction": false,
+      "icon": "/assets/capabilities/read_status.svg"
+    },
+    "toyota_btn_preheat_start": {
+      "type": "boolean",
+      "title": {
+        "en": "Start pre-heat",
+        "et": "Eelsoojenduse käivitus"
+      },
+      "getable": false,
+      "setable": true,
+      "uiComponent": "button",
+      "uiQuickAction": false,
+      "icon": "/assets/capabilities/read_status.svg"
+    },
+    "toyota_btn_preheat_stop": {
+      "type": "boolean",
+      "title": {
+        "en": "Stop pre-heat",
+        "et": "Eelsoojenduse peatamine"
+      },
+      "getable": false,
+      "setable": true,
+      "uiComponent": "button",
+      "uiQuickAction": false,
+      "icon": "/assets/capabilities/read_status.svg"
+    },
+    "toyota_btn_trunk_lock": {
+      "type": "boolean",
+      "title": {
+        "en": "Lock the tailgate",
+        "et": "Lukusta tagaluuk"
+      },
+      "getable": false,
+      "setable": true,
+      "uiComponent": "button",
+      "uiQuickAction": false,
+      "icon": "/assets/capabilities/read_status.svg"
+    },
+    "toyota_btn_trunk_unlock": {
+      "type": "boolean",
+      "title": {
+        "en": "Unlock the tailgate",
+        "et": "Ava tagaluugi lukk"
+      },
+      "getable": false,
+      "setable": true,
+      "uiComponent": "button",
+      "uiQuickAction": false,
+      "icon": "/assets/capabilities/read_status.svg"
+    },
+    "toyota_btn_unlock": {
+      "type": "boolean",
+      "title": {
+        "en": "Unlock the car",
+        "et": "Ava auto lukk"
+      },
+      "getable": false,
+      "setable": true,
+      "uiComponent": "button",
+      "uiQuickAction": false,
+      "icon": "/assets/capabilities/read_status.svg"
     },
     "toyota_cabin_temperature": {
       "type": "number",

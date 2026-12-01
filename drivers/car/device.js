@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - drivers/car/device.js - one car, read + car commands - v1.4.0 - 2026-11-30 21:00
+// Toyota (com.toyota) - drivers/car/device.js - one car, read + car commands - v1.4.1 - 2026-12-01 10:30
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: one Toyota (by VIN) through the MyToyota Europe cloud (lib/toyota.js, read only, never wakes the car).
@@ -42,6 +42,10 @@
 //   record - source, pressed / sent / answered / confirmed times, Toyota's answer + code, seconds per step. The last
 //   CMD_LOG.keep records stay in the device store; the newest is shown as "Last command" and written to the app log;
 //   all are readable over the app API (GET /api/app/com.toyota/commands, app.js + api.js).
+// - v1.4.1 device-page buttons (capabilities toyota_btn_<command>): lock, unlock, hazard lights on / off, horn, buzzer,
+//   tailgate unlock / lock, charge now, pre-heat start / stop. A press runs the SAME command path as the Flow cards
+//   (same gates, limits, record - source "button"); a refusal is shown as the press's error. The tile itself has no
+//   quick action (no onoff; every button has uiQuickAction false), so a tap on the tile only opens the device.
 // ------------------------------------------------------------------------
 // Arguments:
 // - Device settings: username (e-mail), password, interval (min), lock_interval (min, v1.1.1), home_radius (m),
@@ -58,7 +62,9 @@
 // - preheatCommand(cmd, { tempC, minutes }) - v1.2 flow actions: cmd 'start' / 'stop'; throws Error(reason) when refused.
 // - carCommand(key, opts) - v1.3 flow actions: key = a COMMANDS key; opts.reservation for charge_timer;
 //   returns the result text, throws Error(reason) when refused, failed or not confirmed. v1.4: opts.source = 'flow'
-//   (default) or 'auto' (the app's own lights auto-off) for the command record.
+//   (default), 'auto' (the app's own lights auto-off) or 'button' (v1.4.1 device-page button) for the command record.
+// - preheatCommand(cmd, opts, source) - v1.4.1: source 'flow' (default) or 'button'.
+// - Device setting button_preheat_temp (v1.4.1): °C asked by the "Start pre-heat" button.
 // - getCommandLog() - v1.4: the command records of this car (newest last), for the app API.
 // ------------------------------------------------------------------------
 // Version Review:
@@ -99,6 +105,9 @@
 //   so Estonian is chosen by hand. Kept: alarm on BELOW the setting (as its label says); a language change shows in
 //   texts from the next read on. Second review (record): 429 / login problem shown as "failed" (rec.error), the
 //   not-confirmed seconds count from sending, records saved one at a time per car (no lost record).
+// - v1.4.1 (1 Dec 2026 10:30, Rene via POC): device-page buttons (BUTTONS, _button), record source "button", setting
+//   button_preheat_temp; the tile is not pressable (no quick action). A press waits at most BTN.waitMs for Toyota's
+//   answer (the car's confirmation can take 2 min; its result then shows in "Last command").
 // - v1.3.2 (30 Nov 2026 19:15, Vahur: the warning showed every time he opened the app - one warning is enough): a
 //   failed lights-off warning is shown once and is dropped at the next good car read at least 1 minute later (was:
 //   stays until an off command works). The "A car command finished" trigger (ok = no) still reports the failure.
@@ -192,8 +201,14 @@ const SECURE = { gapDefault: 20, gapMin: 5, gapMax: 300, dailyDefault: 20, daily
 const PH_STOP = { dflt: 45, min: 5, max: 120 };
 // PH_GAP - target: pre-heat start gap setting preheat_gap_min (v1.3; default 10 min = the v1.2 fixed value)
 const PH_GAP = { dflt: 10, min: 5, max: 60 };
+// BUTTONS - target: device-page buttons (capability toyota_btn_<key>) -> the command each press runs (v1.4.1)
+const BUTTONS = ['lock', 'unlock', 'hazard_on', 'hazard_off', 'horn', 'buzzer', 'trunk_unlock', 'trunk_lock', 'charge_now', 'preheat_start', 'preheat_stop'];
+// BTN - target: device-page buttons: waitMs = how long a press waits for the answer before it returns (the result
+// still lands in "Last command"); temp = setting button_preheat_temp range / default (°C)
+const BTN = { waitMs: 8000, tempDflt: 21 };
 // NEW_CAPS - target: capabilities added after 1.0 - added to older devices at start (v1.1)
-const NEW_CAPS = ['toyota_locked', 'toyota_open', 'ev_charging_state', 'alarm_battery', 'toyota_last_command']; // v1.4: + Homey EV state, low battery, last command
+const NEW_CAPS = ['toyota_locked', 'toyota_open', 'ev_charging_state', 'alarm_battery', 'toyota_last_command'] // v1.4: + Homey EV state, low battery, last command
+  .concat(BUTTONS.map((k) => 'toyota_btn_' + k));                // v1.4.1: device-page buttons
 // LOW_BATT - target: capability alarm_battery (setting low_battery_pct; 0 = never on); hystPct = off again only this far above
 const LOW_BATT = { dflt: 10, min: 0, max: 50, hystPct: 2 };
 // LOCALES - target: the app's own texts per language (setting language: auto / en / et); en = fallback for a missing text
@@ -217,6 +232,9 @@ class ToyotaCarDevice extends Homey.Device {
     for (const cap of NEW_CAPS) {                                // v1.1: devices paired with 1.0.x
       if (!this.hasCapability(cap)) await this.addCapability(cap).catch((e) => this.error('addCapability', cap, e.message));
     }
+    BUTTONS.forEach((k) => {                                     // v1.4.1: device-page buttons
+      if (this.hasCapability('toyota_btn_' + k)) this.registerCapabilityListener('toyota_btn_' + k, () => this._button(k));
+    });
     const pt = this.getStoreValue('pairTokens');                 // tokens of the pairing login (once)
     if (pt) {
       await this.setStoreValue('tokens', pt);
@@ -569,9 +587,9 @@ class ToyotaCarDevice extends Homey.Device {
   // a stop shares the lock / off limits (secAt / secDay, settings secure_gap_s / secure_daily);
   // the stop window after a start is setting preheat_stop_window_min; a hybrid (no battery %) is not refused.
   // ------------------------------------------------------------------------
-  async preheatCommand(cmd, opts) {
+  async preheatCommand(cmd, opts, source) {
     const key = cmd === 'stop' ? 'preheat_stop' : 'preheat_start'; // v1.4: record key
-    const rec = this._recNew(key, this._t('rec.name.' + key), 'flow'); // v1.4: command record (Flow cards only)
+    const rec = this._recNew(key, this._t('rec.name.' + key), source === 'button' ? 'button' : 'flow'); // v1.4 record; v1.4.1 button
     try {
       const r = await this._preheatCommand(cmd, opts, rec);
       await this._recEnd(rec, true, this._t('cmd.accepted', { cmd: this._t('rec.name.' + key) }));
@@ -669,7 +687,8 @@ class ToyotaCarDevice extends Homey.Device {
     const c = COMMANDS[key];                                     // command definition
     if (!c) throw this._local(this._t('cmd.unknown'));
     const label = this._t('cmd.name.' + key);              // name in texts
-    const rec = this._recNew(key, label, opts && opts.source === 'auto' ? 'auto' : 'flow'); // v1.4: command record
+    const src = opts && (opts.source === 'auto' || opts.source === 'button') ? opts.source : 'flow'; // v1.4.1: + button
+    const rec = this._recNew(key, label, src);                   // v1.4: command record
     try {
       const result = await this._carCommand(key, c, label, opts || {}, rec); // result text
       await this._recEnd(rec, true, result);
@@ -904,6 +923,27 @@ class ToyotaCarDevice extends Homey.Device {
       }
     }
     throw unconfirmed('');
+  }
+
+  // ------------------------------------------------------------------------
+  // _button - v1.4.1: one device-page button press = the same command as its Flow card (same gates, limits, record,
+  // source "button"). Waits at most BTN.waitMs: a refusal or Toyota's "no" in that time is thrown, so the Homey app
+  // shows it; a longer wait (the car's confirmation) ends quietly and its result shows in "Last command".
+  // ------------------------------------------------------------------------
+  async _button(key) {
+    let run;                                                     // the command's promise
+    if (key === 'preheat_start') run = this.preheatCommand('start', { tempC: this._btnTemp() }, 'button');
+    else if (key === 'preheat_stop') run = this.preheatCommand('stop', {}, 'button');
+    else run = this.carCommand(key, { source: 'button' });
+    const done = run.then(() => null, (e) => e);                 // error or null; never an unhandled rejection
+    const late = new Promise((res) => this.homey.setTimeout(() => res(null), this.btnWaitMs || BTN.waitMs)); // still waiting = fine (btnWaitMs = desk tests only)
+    const e = await Promise.race([done, late]);
+    if (e) throw e;                                              // the press shows the reason
+  }
+
+  // _btnTemp - v1.4.1: °C for the pre-heat button (setting button_preheat_temp, in Toyota's range, else 21)
+  _btnTemp() {
+    return this._phNum('button_preheat_temp', PREHEAT.tempMin, PREHEAT.tempMax, BTN.tempDflt);
   }
 
   // ------------------------------------------------------------------------

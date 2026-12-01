@@ -25,7 +25,18 @@
     "toyota_open",
     "toyota_car_reported",
     "toyota_read_status",
-    "toyota_last_command"
+    "toyota_last_command",
+    "toyota_btn_lock",
+    "toyota_btn_unlock",
+    "toyota_btn_hazard_on",
+    "toyota_btn_hazard_off",
+    "toyota_btn_horn",
+    "toyota_btn_buzzer",
+    "toyota_btn_trunk_unlock",
+    "toyota_btn_trunk_lock",
+    "toyota_btn_charge_now",
+    "toyota_btn_preheat_start",
+    "toyota_btn_preheat_stop"
   ],
   "capabilitiesOptions": {
     "measure_battery": {

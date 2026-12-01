@@ -1,4 +1,7 @@
 {
+  "1.4.1": {
+    "en": "Buttons on the device page: lock, unlock, hazard lights on / off, horn, buzzer, tailgate unlock / lock, charge now, pre-heat start / stop. They follow the same device settings and limits as the Flow cards (unlock and charging only when allowed there). Tapping the tile does nothing; battery % stays on the tile."
+  },
   "1.4.0": {
     "en": "Charging is shown with Homey's own electric car status, a low-battery alarm below a level you choose (default 10 %), and the app's messages can be English or Estonian (device setting). Needs Homey 12.4.5 or newer. New: \"Last command\" shows how the last car command went (sent, answered, confirmed by the car, seconds per step); the last 50 are kept."
   },

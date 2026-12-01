@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - test/desk-test.js - desk test with a fake Homey + fake Toyota cloud - v1.4.0 - 2026-12-01 10:45
+// Toyota (com.toyota) - test/desk-test.js - desk test with a fake Homey + fake Toyota cloud - v1.4.1 - 2026-12-01 10:30
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: drivers/car (driver.js + device.js) + lib/toyota.js on the desk (no network, no Homey).
@@ -24,6 +24,8 @@
 // - v1.4.0 (30 Nov 2026 21:00 + 1 Dec 2026 10:45, Rene via POC): section 19 EV state, low-battery alarm, language
 //   (FAKE.lang); section 20 command record (Flow path, auto-off path, time-out, refused by Toyota / the app, no answer,
 //   pre-heat, last 50 kept, no login data, app API GET /commands, no tile buttons exist).
+// - v1.4.1 (1 Dec 2026 10:30): section 21 device-page buttons (each -> its command, record source button, gate off =
+//   refusal thrown, tile has no quick action, a long confirmation does not hold the press).
 // ------------------------------------------------------------------------
 // User Config:
 const HOME = { lat: 52.0, lon: 5.0 };     // fake Homey location (target: fake geolocation)
@@ -155,6 +157,7 @@ async function makeDevice(homey, driver, paired) {
     hasCapability: () => true, getCapabilityValue: (k) => (k in caps ? caps[k] : null),
     setCapabilityValue: async (k, v) => { caps[k] = v; },
     setWarning: async (t) => { warn.text = t; }, unsetWarning: async () => { warn.text = null; },
+    listeners: {}, registerCapabilityListener(cap, fn) { this.listeners[cap] = fn; }, // v1.4.1 fake
   });
   d.homey.setTimeout = () => 0;                             // no real first-read timer in the test
   await d.onInit();
@@ -759,7 +762,7 @@ async function makeDevice(homey, driver, paired) {
   check('20j API GET /commands: car name, limit 5, default 50, version', () => { assert.strictEqual(out20.cars[0].name, 'Silver'); assert.strictEqual(out20.cars[0].records.length, 5);
     assert.strictEqual(all20.cars[0].records.length, 50); assert.strictEqual(out20.version, '1.4.0'); });
   check('20k API route declared in app.json', () => assert.deepStrictEqual(manifest.api.getCommands, { method: 'GET', path: '/commands' }));
-  check('20l no tile buttons: every own capability is read-only (sources = Flow + auto-off only)', () => Object.keys(manifest.capabilities).forEach((k) => assert.strictEqual(manifest.capabilities[k].setable, false, k)));
+  check('20l every own capability except the v1.4.1 device-page buttons is read-only', () => Object.keys(manifest.capabilities).filter((k) => !k.startsWith('toyota_btn_')).forEach((k) => assert.strictEqual(manifest.capabilities[k].setable, false, k)));
   const r20m = await V.d._recEnd(null, true, 'x');
   check('20m a broken record never throws', () => assert.strictEqual(r20m, undefined));
   V.store.cmdAt = 0; cloud.rcMode = '429';
@@ -769,6 +772,51 @@ async function makeDevice(homey, driver, paired) {
   V.store.cmdLog = [];
   await Promise.all([1, 2, 3].map(() => V.d._recEnd(V.d._recNew('horn', 'x', 'flow'), true, 'x')));
   check('20o three records at once: none lost', () => assert.strictEqual(V.store.cmdLog.length, 3));
+
+  // 21 - v1.4.1 device-page buttons
+  const press = async (k) => { try { await V.d.listeners['toyota_btn_' + k](true); return 'ok'; } catch (e) { return 'ERR ' + e.message; } };
+  check('21a every button has a listener and a declared capability', () => ['lock', 'unlock', 'hazard_on', 'hazard_off', 'horn', 'buzzer', 'trunk_unlock', 'trunk_lock', 'charge_now', 'preheat_start', 'preheat_stop']
+    .forEach((k) => { assert.ok(typeof V.d.listeners['toyota_btn_' + k] === 'function', k); assert.ok(drv.capabilities.includes('toyota_btn_' + k), k); }));
+  check('21b tile not pressable: no onoff, every button uiQuickAction false + uiComponent button', () => { assert.ok(!drv.capabilities.includes('onoff'));
+    drv.capabilities.filter((c) => c.startsWith('toyota_btn_')).forEach((c) => { const m = manifest.capabilities[c]; assert.strictEqual(m.uiQuickAction, false, c); assert.strictEqual(m.uiComponent, 'button', c); assert.strictEqual(m.setable, true, c); }); });
+  check('21b battery % is still the first capability (tile value)', () => assert.strictEqual(drv.capabilities[0], 'measure_battery'));
+  V.d.cmdConfirmMs = 400; V.store.cmdAt = 0; V.store.secAt = 0; V.store.secDay = null; V.store.cmdDay = null; V.store.good.at = new Date().toISOString(); V.store.good.locked = false; cloud.rcFlip = true; cloud.rcMode = 'ok';
+  cloud.status = { doors: { driver: { lockStatus: { status: 'unlocked' } } }, lastUpdateTimestamp: '2026-11-28T20:00:00Z' };
+  let b21 = await press('lock'); let rec21 = lastRec();
+  check('21c lock button: door-lock sent, record source button, confirmed', () => { assert.strictEqual(b21, 'ok'); assert.strictEqual(lastBody().command, 'door-lock');
+    assert.strictEqual(rec21.command, 'lock'); assert.strictEqual(rec21.source, 'button'); assert.strictEqual(rec21.confirm, 'confirmed'); assert.ok(V.caps.toyota_last_command.includes('(button,'), V.caps.toyota_last_command); });
+  V.settings.allow_open = false; let n21 = cloud.rcBodies.length;
+  b21 = await press('unlock'); rec21 = lastRec();
+  check('21d unlock button with allow_open off: clear refusal thrown, nothing sent, recorded', () => { assert.ok(b21.includes("'Allow unlock and opening'"), b21); assert.strictEqual(cloud.rcBodies.length, n21);
+    assert.strictEqual(rec21.source, 'button'); assert.strictEqual(rec21.answer, 'not sent'); });
+  V.settings.allow_charge = false; b21 = await press('charge_now');
+  check('21e charge now button with allow_charge off: refusal', () => assert.ok(b21.includes("'Allow charging commands'"), b21));
+  b21 = await press('trunk_unlock');
+  check('21f tailgate unlock button with allow_open off: refusal', () => assert.ok(b21.includes("'Allow unlock and opening'"), b21));
+  const want21 = { horn: 'sound-horn', buzzer: 'buzzer-warning', hazard_on: 'hazard-on', hazard_off: 'hazard-off', trunk_lock: 'trunk-lock' };
+  V.settings.light_off_min = 0; V.settings.cmd_gap_min = 0; V.settings.cmd_daily_max = 50;
+  for (const k of Object.keys(want21)) {
+    V.store.secAt = 0; V.store.cmdAt = 0; b21 = await press(k); rec21 = lastRec();
+    check('21g ' + k + ' button -> ' + want21[k] + ', source button', () => { assert.strictEqual(b21, 'ok'); assert.strictEqual(lastBody().command, want21[k]); assert.strictEqual(rec21.command, k); assert.strictEqual(rec21.source, 'button'); });
+  }
+  V.settings.allow_open = true; V.store.cmdAt = 0; cloud.status = { doors: { driver: { lockStatus: { status: 'locked' } } }, lastUpdateTimestamp: '2026-11-28T20:00:00Z' }; V.store.good.locked = true;
+  b21 = await press('unlock');
+  check('21h unlock button with allow_open on: door-unlock sent', () => { assert.strictEqual(b21, 'ok'); assert.strictEqual(lastBody().command, 'door-unlock'); assert.strictEqual(lastRec().source, 'button'); });
+  V.settings.allow_charge = true; V.store.cmdAt = 0; cloud.charging = 'none';
+  b21 = await press('charge_now');
+  check('21i charge now button with allow_charge on: CHARGE_NOW sent', () => { assert.strictEqual(b21, 'ok'); assert.deepStrictEqual(lastBody(), { command: 'CHARGE_NOW' }); });
+  V.store.phStartAt = 0; V.store.phDay = null; V.settings.button_preheat_temp = 23; const ph21 = cloud.phBodies.length;
+  b21 = await press('preheat_start'); rec21 = lastRec();
+  check('21j pre-heat start button: start at the setting 23 °C, source button', () => { assert.strictEqual(b21, 'ok'); assert.strictEqual(cloud.phBodies.length, ph21 + 1);
+    assert.ok(JSON.stringify(cloud.phBodies[cloud.phBodies.length - 1]).includes('23'), JSON.stringify(cloud.phBodies[cloud.phBodies.length - 1])); assert.strictEqual(rec21.command, 'preheat_start'); assert.strictEqual(rec21.source, 'button'); });
+  V.store.secAt = 0; V.store.good.preheatRunning = true;
+  b21 = await press('preheat_stop');
+  check('21k pre-heat stop button: stop sent, source button', () => { assert.strictEqual(b21, 'ok'); assert.deepStrictEqual(cloud.phBodies[cloud.phBodies.length - 1], { command: 'stop' }); assert.strictEqual(lastRec().source, 'button'); });
+  V.d.cmdConfirmMs = 3000; V.store.secAt = 0; cloud.rcFlip = false; cloud.status = { doors: { driver: { lockStatus: { status: 'unlocked' } } }, lastUpdateTimestamp: '2026-11-28T20:00:00Z' }; V.store.good.locked = false;
+  const t21 = Date.now(); V.d.btnWaitMs = 1000; b21 = await press('lock'); const took21 = Date.now() - t21;
+  check('21l a long confirmation does not hold the press (returns after the button wait)', () => { assert.strictEqual(b21, 'ok'); assert.ok(took21 < 2500, took21); });
+  await tick(3200); cloud.rcFlip = true; V.d.cmdConfirmMs = 400; V.settings.cmd_gap_min = 1; V.settings.light_off_min = 5; V.d.btnWaitMs = 0;
+  check('21l ... and the record still ends "not confirmed"', () => assert.strictEqual(lastRec().confirm, 'not confirmed'));
 
   console.log('passed', passed, 'failed', failed);
   process.exit(failed ? 1 : 0);
