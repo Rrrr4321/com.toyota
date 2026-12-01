@@ -88,6 +88,7 @@
     "name": {
       "preheat_start": "Start pre-heat",
       "preheat_stop": "Stop pre-heat"
-    }
+    },
+    "error": "__cmd__: failed after __s__ s (__src__, __time__)"
   }
 }

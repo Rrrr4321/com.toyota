@@ -97,7 +97,8 @@
 //   Second-agent review 1 Dec: "not connected" / "plugged out" = plugged_out (was read as plugged in); _show skips an
 //   unchanged value; a changed low-battery setting applies without hysteresis; language hint: Homey has no Estonian,
 //   so Estonian is chosen by hand. Kept: alarm on BELOW the setting (as its label says); a language change shows in
-//   texts from the next read on.
+//   texts from the next read on. Second review (record): 429 / login problem shown as "failed" (rec.error), the
+//   not-confirmed seconds count from sending, records saved one at a time per car (no lost record).
 // - v1.3.2 (30 Nov 2026 19:15, Vahur: the warning showed every time he opened the app - one warning is enough): a
 //   failed lights-off warning is shown once and is dropped at the next good car read at least 1 minute later (was:
 //   stays until an off command works). The "A car command finished" trigger (ok = no) still reports the failure.
@@ -930,6 +931,13 @@ class ToyotaCarDevice extends Homey.Device {
   // as "Last command" and in the app log. Never throws (a record must never break a command).
   // ------------------------------------------------------------------------
   async _recEnd(rec, ok, result) {
+    const run = () => this._recEndNow(rec, ok, result);          // review 1 Dec #4: one record at a time per car
+    this.recChain = (this.recChain || Promise.resolve()).then(run, run);
+    return this.recChain;
+  }
+
+  // _recEndNow - v1.4: body of _recEnd (runs in the per-car queue); never throws
+  async _recEndNow(rec, ok, result) {
     try {
       const endMs = Date.now();                                  // finished
       const iso = (ms) => (ms ? new Date(ms).toISOString() : null); // UTC time text
@@ -949,8 +957,9 @@ class ToyotaCarDevice extends Homey.Device {
       await this._set('cmdLog', list);
       this.log('Toyota command record:', JSON.stringify(out));
       const kind = out.confirm === 'confirmed' ? 'confirmed' : out.confirm === 'not confirmed' ? 'unconfirmed'
-        : out.answer === 'accepted' ? 'accepted' : out.answer === 'no answer' ? 'noanswer' : out.answer === 'not sent' ? 'notsent' : 'refused';
-      const s = kind === 'confirmed' ? out.seconds.sentToConfirmed : kind === 'unconfirmed' ? out.seconds.total : out.seconds.sentToAnswer; // seconds shown
+        : out.answer === 'accepted' ? 'accepted' : out.answer === 'no answer' ? 'noanswer' : out.answer === 'not sent' ? 'notsent'
+        : out.answer === 'error' ? 'error' : 'refused';            // review 1 Dec #2: 429 / login = "failed", not "refused"
+      const s = kind === 'confirmed' ? out.seconds.sentToConfirmed : kind === 'unconfirmed' ? sec(rec.sentMs, endMs) : out.seconds.sentToAnswer; // seconds shown (review #3: not confirmed = since sent)
       const text = this._t('rec.' + kind, { cmd: out.name, s: s === null ? '?' : Math.round(s), src: this._t('rec.src.' + out.source), time: this._hhmm(rec.pressedMs) });
       if (this.hasCapability('toyota_last_command')) await this.setCapabilityValue('toyota_last_command', text).catch((e) => this.error('Last command', e.message));
     } catch (e) {

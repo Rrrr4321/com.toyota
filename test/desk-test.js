@@ -762,6 +762,13 @@ async function makeDevice(homey, driver, paired) {
   check('20l no tile buttons: every own capability is read-only (sources = Flow + auto-off only)', () => Object.keys(manifest.capabilities).forEach((k) => assert.strictEqual(manifest.capabilities[k].setable, false, k)));
   const r20m = await V.d._recEnd(null, true, 'x');
   check('20m a broken record never throws', () => assert.strictEqual(r20m, undefined));
+  V.store.cmdAt = 0; cloud.rcMode = '429';
+  await cmd('horn'); rec20 = lastRec(); cloud.rcMode = 'ok'; V.store.slowUntil = 0;
+  check('20n 429: answer error, code rate, shown as failed', () => { assert.strictEqual(rec20.answer, 'error'); assert.ok(rec20.code.startsWith('rate'), rec20.code);
+    assert.ok(V.caps.toyota_last_command.includes(': failed after'), V.caps.toyota_last_command); });
+  V.store.cmdLog = [];
+  await Promise.all([1, 2, 3].map(() => V.d._recEnd(V.d._recNew('horn', 'x', 'flow'), true, 'x')));
+  check('20o three records at once: none lost', () => assert.strictEqual(V.store.cmdLog.length, 3));
 
   console.log('passed', passed, 'failed', failed);
   process.exit(failed ? 1 : 0);

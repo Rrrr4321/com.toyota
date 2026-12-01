@@ -88,6 +88,7 @@
     "name": {
       "preheat_start": "Eelsoojenduse käivitus",
       "preheat_stop": "Eelsoojenduse peatamine"
-    }
+    },
+    "error": "__cmd__: ebaõnnestus __s__ s pärast (__src__, __time__)"
   }
 }
