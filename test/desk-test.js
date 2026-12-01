@@ -817,6 +817,12 @@ async function makeDevice(homey, driver, paired) {
   check('21l a long confirmation does not hold the press (returns after the button wait)', () => { assert.strictEqual(b21, 'ok'); assert.ok(took21 < 2500, took21); });
   await tick(3200); cloud.rcFlip = true; V.d.cmdConfirmMs = 400; V.settings.cmd_gap_min = 1; V.settings.light_off_min = 5; V.d.btnWaitMs = 0;
   check('21l ... and the record still ends "not confirmed"', () => assert.strictEqual(lastRec().confirm, 'not confirmed'));
+  const n21m = cloud.rcBodies.length; await V.d.listeners.toyota_btn_horn(false);
+  check('21m value false (API) does nothing', () => assert.strictEqual(cloud.rcBodies.length, n21m));
+  V.d.busy = true; V.settings.cmd_busy_wait_s = 60; V.store.cmdAt = 0; const t21n = Date.now();
+  const p21n = press('horn'); setTimeout(() => { V.d.busy = false; V.store.cmdAt = Date.now(); }, 1500); b21 = await p21n; // a read ends after 1.5 s, a command just ran
+  check('21n busy at the press: the gap refusal still shows on the press (not ok)', () => { assert.ok(b21.startsWith('ERR') && b21.includes('less than'), b21); assert.ok(Date.now() - t21n < 8000); });
+  V.settings.cmd_busy_wait_s = 20; V.store.cmdAt = 0;
 
   console.log('passed', passed, 'failed', failed);
   process.exit(failed ? 1 : 0);

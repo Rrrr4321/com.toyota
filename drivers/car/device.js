@@ -107,7 +107,9 @@
 //   not-confirmed seconds count from sending, records saved one at a time per car (no lost record).
 // - v1.4.1 (1 Dec 2026 10:30, Rene via POC): device-page buttons (BUTTONS, _button), record source "button", setting
 //   button_preheat_temp; the tile is not pressable (no quick action). A press waits at most BTN.waitMs for Toyota's
-//   answer (the car's confirmation can take 2 min; its result then shows in "Last command").
+//   answer (the car's confirmation can take 2 min; its result then shows in "Last command"). Second-agent review
+//   same day: a press waits at most BTN.busyS for a running read (so limit refusals still show on the press), a
+//   false value does nothing, the wait timer is cleared.
 // - v1.3.2 (30 Nov 2026 19:15, Vahur: the warning showed every time he opened the app - one warning is enough): a
 //   failed lights-off warning is shown once and is dropped at the next good car read at least 1 minute later (was:
 //   stays until an off command works). The "A car command finished" trigger (ok = no) still reports the failure.
@@ -205,7 +207,7 @@ const PH_GAP = { dflt: 10, min: 5, max: 60 };
 const BUTTONS = ['lock', 'unlock', 'hazard_on', 'hazard_off', 'horn', 'buzzer', 'trunk_unlock', 'trunk_lock', 'charge_now', 'preheat_start', 'preheat_stop'];
 // BTN - target: device-page buttons: waitMs = how long a press waits for the answer before it returns (the result
 // still lands in "Last command"); temp = setting button_preheat_temp range / default (°C)
-const BTN = { waitMs: 8000, tempDflt: 21 };
+const BTN = { waitMs: 8000, tempDflt: 21, busyS: 6 };          // busyS: a press waits at most this for a running read (review: refusals still show on the press)
 // NEW_CAPS - target: capabilities added after 1.0 - added to older devices at start (v1.1)
 const NEW_CAPS = ['toyota_locked', 'toyota_open', 'ev_charging_state', 'alarm_battery', 'toyota_last_command'] // v1.4: + Homey EV state, low battery, last command
   .concat(BUTTONS.map((k) => 'toyota_btn_' + k));                // v1.4.1: device-page buttons
@@ -233,7 +235,7 @@ class ToyotaCarDevice extends Homey.Device {
       if (!this.hasCapability(cap)) await this.addCapability(cap).catch((e) => this.error('addCapability', cap, e.message));
     }
     BUTTONS.forEach((k) => {                                     // v1.4.1: device-page buttons
-      if (this.hasCapability('toyota_btn_' + k)) this.registerCapabilityListener('toyota_btn_' + k, () => this._button(k));
+      if (this.hasCapability('toyota_btn_' + k)) this.registerCapabilityListener('toyota_btn_' + k, (v) => (v === false ? null : this._button(k))); // review: only a press (true) acts
     });
     const pt = this.getStoreValue('pairTokens');                 // tokens of the pairing login (once)
     if (pt) {
@@ -572,8 +574,9 @@ class ToyotaCarDevice extends Homey.Device {
   // _takeBusy - v1.3 review B1: wait for a running read / command (setting cmd_busy_wait_s), then take "busy" in the
   // same tick as the check (no await in between), so the guards checked after it see every earlier command.
   // ------------------------------------------------------------------------
-  async _takeBusy() {
-    const waitS = this._cmdNum('cmd_busy_wait_s', CMD.busyMin, CMD.busyMax, CMD.busyDefault); // setting (seconds)
+  async _takeBusy(capS) {
+    const setS = this._cmdNum('cmd_busy_wait_s', CMD.busyMin, CMD.busyMax, CMD.busyDefault); // setting (seconds)
+    const waitS = Number.isFinite(capS) ? Math.min(setS, capS) : setS; // v1.4.1 review: a button press waits less
     const until = Date.now() + waitS * 1000;                     // give up after this
     while (this.busy && Date.now() < until) await new Promise((res) => this.homey.setTimeout(res, 500));
     if (this.busy) throw this._local(this._t('read.busy'));
@@ -609,7 +612,7 @@ class ToyotaCarDevice extends Homey.Device {
     if (Date.now() < Number(this._get('deniedUntil', 0))) throw this._local(this._t('warn.denied'));
     const t = Number(opts && opts.tempC);                        // chosen °C (start)
     if (!stop && (!Number.isFinite(t) || t < PREHEAT.tempMin || t > PREHEAT.tempMax)) throw this._local(this._t('ph.temp', { min: PREHEAT.tempMin, max: PREHEAT.tempMax }));
-    await this._takeBusy();                                      // review B1: guards below see every earlier command
+    await this._takeBusy(rec && rec.source === 'button' ? BTN.busyS : null); // review B1; v1.4.1: button = short wait
     const key = this._loginKey();                                // login the tokens belong to
     let client = null;                                           // MyToyota client
     try {
@@ -819,7 +822,7 @@ class ToyotaCarDevice extends Homey.Device {
     if (c.value === 'RESERVE_CHARGE') {                          // review S8: a wrong time is refused before it counts
       try { chargeReservation(opts.reservation); } catch (e) { throw this._local(this._t('cmd.badtime')); }
     }
-    await this._takeBusy();                                      // review B1
+    await this._takeBusy(rec && rec.source === 'button' ? BTN.busyS : null); // review B1; v1.4.1: button = short wait
     const lkey = this._loginKey();                               // login the tokens belong to
     let client = null;                                           // MyToyota client
     try {
@@ -936,8 +939,10 @@ class ToyotaCarDevice extends Homey.Device {
     else if (key === 'preheat_stop') run = this.preheatCommand('stop', {}, 'button');
     else run = this.carCommand(key, { source: 'button' });
     const done = run.then(() => null, (e) => e);                 // error or null; never an unhandled rejection
-    const late = new Promise((res) => this.homey.setTimeout(() => res(null), this.btnWaitMs || BTN.waitMs)); // still waiting = fine (btnWaitMs = desk tests only)
+    let timer = null;                                            // the wait timer (cleared when the command ends first)
+    const late = new Promise((res) => { timer = this.homey.setTimeout(() => res(null), this.btnWaitMs || BTN.waitMs); }); // still waiting = fine (btnWaitMs = desk tests only)
     const e = await Promise.race([done, late]);
+    this.homey.clearTimeout(timer);
     if (e) throw e;                                              // the press shows the reason
   }
 
