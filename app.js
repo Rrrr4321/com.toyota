@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - app.js - app entry + command record API - v1.4.0 - 2026-12-01 10:30
+// Toyota (com.toyota) - app.js - app entry + command record API - v1.4.3 - 2026-12-02 16:30
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: this app. Every car is a device (drivers/car) that reads itself.
@@ -12,6 +12,7 @@
 // - v1.0.0 (29 Nov 2026 02:00, job "Toyota app for the Homey App Store"): first store version.
 // - v1.4.0 (1 Dec 2026 10:30, Rene via POC: automated user test, command timing record readable over the API):
 //   + getCommands for api.js.
+// - v1.4.3 (2 Dec 2026 16:30, Rene via POC: App Store review): comments added to every bare line, no code change.
 // ------------------------------------------------------------------------
 // User Config:
 // API_LIMIT - target: the app API GET /commands - records per car at most (the device keeps the same number)
@@ -20,10 +21,10 @@ const API_LIMIT = 50;
 
 const Homey = require('homey');                                  // Homey Apps SDK v3
 
-class ToyotaApp extends Homey.App {
+class ToyotaApp extends Homey.App {                              // the app itself (cars are devices of driver 'car')
   // onInit - log the start (cars are devices)
   async onInit() {
-    this.log('Toyota app started - cars are devices');
+    this.log('Toyota app started - cars are devices');            // app log line at start
   }
 
   // ------------------------------------------------------------------------
@@ -33,12 +34,14 @@ class ToyotaApp extends Homey.App {
     const raw = Number(query && query.limit);                    // optional limit from the URL
     const limit = Number.isFinite(raw) && raw >= 1 ? Math.min(API_LIMIT, Math.floor(raw)) : API_LIMIT; // in range
     let devices = [];                                            // car devices of this app
-    try { devices = this.homey.drivers.getDriver('car').getDevices(); } catch (e) { devices = []; }
-    const cars = devices.map((d) => {
+    try { devices = this.homey.drivers.getDriver('car').getDevices(); } catch (e) { devices = []; } // no driver yet = no cars
+    const cars = devices.map((d) => {                            // per car: its name + newest records
+      // one car's records; a broken car gives an error entry instead of failing the whole answer
       try { return { name: d.getName(), records: d.getCommandLog().slice(-limit) }; } catch (e) { return { name: '?', records: [], error: e.message }; }
     });
+    // the API answer: app id, installed version, server time, cars
     return { app: 'com.toyota', version: this.homey.manifest ? this.homey.manifest.version : null, now: new Date().toISOString(), cars };
   }
 }
 
-module.exports = ToyotaApp;
+module.exports = ToyotaApp;                                      // Homey loads the app from here

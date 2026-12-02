@@ -431,7 +431,7 @@
             {
               "id": "hazard_on",
               "label": {
-                "en": "Hazard lights on (the car turns them off itself)"
+                "en": "Hazard lights on - the car switches them off itself"
               }
             },
             {
@@ -525,7 +525,7 @@
     {
       "id": "charge_now",
       "title": {
-        "en": "Charge now (car)"
+        "en": "Charge the car now"
       },
       "hint": {
         "en": "Tells the car to start charging now, ignoring its own charge timer. The cable must be plugged in and the charger must offer power. Only works when 'Allow charging commands' is on in the device settings (off by default). Waits until the car reports charging. Each command wakes the car (12 V battery) and counts toward the limits in the device settings."

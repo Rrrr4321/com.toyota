@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - drivers/car/driver.js - pairing + flow cards - v1.3.0 - 2026-11-30 13:30
+// Toyota (com.toyota) - drivers/car/driver.js - pairing + flow cards - v1.4.3 - 2026-12-02 16:30
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: the "Car" devices of this app (one device per car on a MyToyota Europe account).
@@ -25,6 +25,7 @@
 //   and which heaters are used = the car's own settings. Timing / weather / at-home logic belongs in the user's Flow.
 // - v1.3.0 (30 Nov 2026 13:30, job "Toyota car commands", Rene: all possible write functions): + car command cards
 //   and trigger command_done (cmdTrigger).
+// - v1.4.3 (2 Dec 2026 16:30, Rene via POC: App Store review): comments added to every bare line, no code change.
 // ------------------------------------------------------------------------
 // User Config:
 // (none)
@@ -33,7 +34,7 @@
 const Homey = require('homey');                                  // Homey Apps SDK v3
 const { createToyota } = require('../../lib/toyota');            // read-only MyToyota client
 
-class ToyotaCarDriver extends Homey.Driver {
+class ToyotaCarDriver extends Homey.Driver {                    // the car driver: pairing + flow cards
   // ------------------------------------------------------------------------
   // onInit - flow cards
   // ------------------------------------------------------------------------
@@ -41,12 +42,12 @@ class ToyotaCarDriver extends Homey.Driver {
     this.readTrigger = this.homey.flow.getDeviceTriggerCard('car_read');       // every read
     this.failTrigger = this.homey.flow.getDeviceTriggerCard('read_failed');    // failed read
     this.cmdTrigger = this.homey.flow.getDeviceTriggerCard('command_done');    // v1.3: every car command
-    this.homey.flow.getConditionCard('is_at_home')
-      .registerRunListener(async ({ device }) => device.getCapabilityValue('toyota_at_home') === true);
-    this.homey.flow.getConditionCard('is_charging')
-      .registerRunListener(async ({ device }) => device.getCapabilityValue('toyota_charging') === true);
-    this.homey.flow.getConditionCard('is_preheating')
-      .registerRunListener(async ({ device }) => device.getCapabilityValue('toyota_preheat') === true);
+    this.homey.flow.getConditionCard('is_at_home')                // condition: car within the home radius
+      .registerRunListener(async ({ device }) => device.getCapabilityValue('toyota_at_home') === true); // true only when known at home
+    this.homey.flow.getConditionCard('is_charging')               // condition: car reports charging
+      .registerRunListener(async ({ device }) => device.getCapabilityValue('toyota_charging') === true); // unknown = not charging
+    this.homey.flow.getConditionCard('is_preheating')             // condition: pre-heat running
+      .registerRunListener(async ({ device }) => device.getCapabilityValue('toyota_preheat') === true); // unknown = not running
     this.homey.flow.getConditionCard('is_locked')             // v1.1: car's last reported lock state
       .registerRunListener(async ({ device }) => device.getCapabilityValue('toyota_locked') === true);
     this.homey.flow.getActionCard('preheat_start')             // v1.2: wakes the car - guards in device.js
@@ -64,9 +65,9 @@ class ToyotaCarDriver extends Homey.Driver {
       .registerRunListener(async ({ device }) => { await device.carCommand('charge_now', {}); return true; });
     this.homey.flow.getActionCard('charge_timer')              // v1.3: the car's next charge time
       .registerRunListener(async ({ device, day, type, start, end }) => { await device.carCommand('charge_timer',
-        { reservation: { day, chargeType: type, start, end } }); return true; });
-    this.homey.flow.getActionCard('read_now')
-      .registerRunListener(async ({ device }) => {
+        { reservation: { day, chargeType: type, start, end } }); return true; }); // card args -> reservation (checked in device.js)
+    this.homey.flow.getActionCard('read_now')                    // action: read the car now (cached, never wakes it)
+      .registerRunListener(async ({ device }) => {                // runs one manual read
         const r = await device.manualRead();                     // one read now
         if (!r.ok) throw new Error(r.error);                     // flow shows the reason
         return true;
@@ -82,23 +83,23 @@ class ToyotaCarDriver extends Homey.Driver {
     let cars = [];                                               // cars found at login
     let tokens = null;                                           // tokens of that login (handed to the device)
 
-    session.setHandler('login', async (data) => {
-      username = String(data.username || '').trim();
-      password = String(data.password || '');
+    session.setHandler('login', async (data) => {                // login page: check the typed account once
+      username = String(data.username || '').trim();            // e-mail without spaces around it
+      password = String(data.password || '');                    // password as typed
       const client = createToyota({ username, password, request: this.request }); // fresh client, no stored tokens (request = desk-test fake)
       try {
         cars = await client.listCars();                          // full login + car list (GET only)
-        tokens = client.tokens();
+        tokens = client.tokens();                                // keep the login tokens for the first car
       } catch (e) {
-        this.error('Pairing login failed:', e.code, e.message);
+        this.error('Pairing login failed:', e.code, e.message);  // app log (no password)
         if (e.code === 'login') return false;                    // Homey shows "wrong login"; the person retypes
         throw new Error(e.message);                              // other problems: show the reason
       }
-      if (!cars.length) throw new Error(this.homey.__('pair.no_cars'));
-      return true;
+      if (!cars.length) throw new Error(this.homey.__('pair.no_cars')); // account without cars: say so
+      return true;                                               // login good -> next page
     });
 
-    session.setHandler('list_devices', async () => cars.map((c, i) => ({
+    session.setHandler('list_devices', async () => cars.map((c, i) => ({ // car list page: one device per car
       name: c.name,                                              // nickname / model from the account
       data: { id: c.vin },                                       // VIN identifies the car
       settings: { username, password, vin: c.vin },              // changeable later in the device settings
@@ -107,4 +108,4 @@ class ToyotaCarDriver extends Homey.Driver {
   }
 }
 
-module.exports = ToyotaCarDriver;
+module.exports = ToyotaCarDriver;                                // Homey loads the driver from here
