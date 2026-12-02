@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - drivers/car/device.js - one car, read + car commands - v1.4.2 - 2026-12-01 16:40
+// Toyota (com.toyota) - drivers/car/device.js - one car, read + car commands - v1.4.3 - 2026-12-02 16:30
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: one Toyota (by VIN) through the MyToyota Europe cloud (lib/toyota.js, read only, never wakes the car).
@@ -109,6 +109,7 @@
 //   so Estonian is chosen by hand. Kept: alarm on BELOW the setting (as its label says); a language change shows in
 //   texts from the next read on. Second review (record): 429 / login problem shown as "failed" (rec.error), the
 //   not-confirmed seconds count from sending, records saved one at a time per car (no lost record).
+// - v1.4.3 (2 Dec 2026 16:30, Rene via POC: App Store review): comments added to every bare line, no code change.
 // - v1.4.2 (1 Dec 2026 16:40, Vahur's button test 16:14 via POC): hazard_off refused by Toyota (HTTP 400
 //   CTP-REMOTE-40006, same for bZ4X users of the HA Toyota integration, pytoyoda/ha_toyota issue 471); the car turned
 //   the hazard lights off itself within ~85 s. COMMANDS.hazard_off.none = refused locally (never sent), button
@@ -169,26 +170,26 @@ const PREHEAT = {
 // charge = lib charge(value). secure = always allowed (SECURE limits only). gate = device setting that must be on.
 // confirm = what the car's next report must show (locked / unlocked / charging), null = the car does not report it.
 const COMMANDS = {
-  lock: { api: 'remote', value: 'door-lock', secure: true, gate: null, confirm: 'locked', name: 'Lock the car' },
-  unlock: { api: 'remote', value: 'door-unlock', secure: false, gate: 'allow_open', confirm: 'unlocked', name: 'Unlock the car' },
-  trunk_lock: { api: 'remote', value: 'trunk-lock', secure: true, gate: null, confirm: null, name: 'Lock the tailgate' },
-  trunk_unlock: { api: 'remote', value: 'trunk-unlock', secure: false, gate: 'allow_open', confirm: null, name: 'Unlock the tailgate' },
-  hazard_on: { api: 'remote', value: 'hazard-on', secure: false, gate: null, confirm: null, name: 'Hazard lights on' },
+  lock: { api: 'remote', value: 'door-lock', secure: true, gate: null, confirm: 'locked', name: 'Lock the car' },  // locks all doors; confirmed by the next lock report
+  unlock: { api: 'remote', value: 'door-unlock', secure: false, gate: 'allow_open', confirm: 'unlocked', name: 'Unlock the car' },  // unlocks the doors (only with allow_open); confirmed by the next lock report
+  trunk_lock: { api: 'remote', value: 'trunk-lock', secure: true, gate: null, confirm: null, name: 'Lock the tailgate' },  // locks the tailgate
+  trunk_unlock: { api: 'remote', value: 'trunk-unlock', secure: false, gate: 'allow_open', confirm: null, name: 'Unlock the tailgate' },  // unlocks the tailgate (only with allow_open)
+  hazard_on: { api: 'remote', value: 'hazard-on', secure: false, gate: null, confirm: null, name: 'Hazard lights on' },  // hazard lights on (the car switches them off itself after about a minute)
   hazard_off: { api: 'remote', value: 'hazard-off', secure: true, gate: null, confirm: null, name: 'Hazard lights off', none: 'cmd.nohazardoff' }, // v1.4.2: Toyota EU refuses it - never sent
-  headlight_on: { api: 'remote', value: 'headlight-on', secure: false, gate: null, confirm: null, name: 'Headlights on' },
-  headlight_off: { api: 'remote', value: 'headlight-off', secure: true, gate: null, confirm: null, name: 'Headlights off' },
-  horn: { api: 'remote', value: 'sound-horn', secure: false, gate: null, confirm: null, name: 'Sound the horn' },
-  buzzer: { api: 'remote', value: 'buzzer-warning', secure: false, gate: null, confirm: null, name: 'Warning buzzer' },
-  find: { api: 'remote', value: 'find-vehicle', secure: false, gate: null, confirm: null, name: 'Find the car' },
-  ventilation: { api: 'remote', value: 'ventilation-on', secure: false, gate: null, confirm: null, name: 'Ventilation on' },
-  ac_settings: { api: 'remote', value: 'ac-settings-on', secure: false, gate: null, confirm: null, name: 'Climate settings on' },
-  engine_start: { api: 'remote', value: 'engine-start', secure: false, gate: 'allow_engine', confirm: null, name: 'Start the engine' },
-  engine_stop: { api: 'remote', value: 'engine-stop', secure: true, gate: null, confirm: null, name: 'Stop the engine' },
-  window_open: { api: 'remote', value: 'power-window-on', secure: false, gate: 'allow_open', confirm: null, name: 'Windows: power-window-on' },
-  window_off: { api: 'remote', value: 'power-window-off', secure: false, gate: 'allow_open', confirm: null, name: 'Windows: power-window-off' },
-  window_close: { api: 'remote', value: 'power-window-close', secure: true, gate: null, confirm: null, name: 'Close the windows' },
-  charge_now: { api: 'charge', value: 'CHARGE_NOW', secure: false, gate: 'allow_charge', confirm: 'charging', name: 'Charge now' },
-  charge_timer: { api: 'charge', value: 'RESERVE_CHARGE', secure: false, gate: 'allow_charge', confirm: null, name: "Set the car's next charge" },
+  headlight_on: { api: 'remote', value: 'headlight-on', secure: false, gate: null, confirm: null, name: 'Headlights on' },  // headlights on (automatic off after light_off_min)
+  headlight_off: { api: 'remote', value: 'headlight-off', secure: true, gate: null, confirm: null, name: 'Headlights off' },  // headlights off (securing command)
+  horn: { api: 'remote', value: 'sound-horn', secure: false, gate: null, confirm: null, name: 'Sound the horn' },  // sounds the horn
+  buzzer: { api: 'remote', value: 'buzzer-warning', secure: false, gate: null, confirm: null, name: 'Warning buzzer' },  // sounds the warning buzzer
+  find: { api: 'remote', value: 'find-vehicle', secure: false, gate: null, confirm: null, name: 'Find the car' },  // lets the car signal where it is (find vehicle)
+  ventilation: { api: 'remote', value: 'ventilation-on', secure: false, gate: null, confirm: null, name: 'Ventilation on' },  // switches the ventilation on
+  ac_settings: { api: 'remote', value: 'ac-settings-on', secure: false, gate: null, confirm: null, name: 'Climate settings on' },  // switches the climate settings on
+  engine_start: { api: 'remote', value: 'engine-start', secure: false, gate: 'allow_engine', confirm: null, name: 'Start the engine' },  // starts the engine (hybrids; only with allow_engine)
+  engine_stop: { api: 'remote', value: 'engine-stop', secure: true, gate: null, confirm: null, name: 'Stop the engine' },  // stops the engine (securing command)
+  window_open: { api: 'remote', value: 'power-window-on', secure: false, gate: 'allow_open', confirm: null, name: 'Windows: power-window-on' },  // opens the power windows (only with allow_open)
+  window_off: { api: 'remote', value: 'power-window-off', secure: false, gate: 'allow_open', confirm: null, name: 'Windows: power-window-off' },  // sends power-window-off to the windows (only with allow_open)
+  window_close: { api: 'remote', value: 'power-window-close', secure: true, gate: null, confirm: null, name: 'Close the windows' },  // closes the windows (securing command)
+  charge_now: { api: 'charge', value: 'CHARGE_NOW', secure: false, gate: 'allow_charge', confirm: 'charging', name: 'Charge now' },  // starts charging now (only with allow_charge); confirmed by the charging report
+  charge_timer: { api: 'charge', value: 'RESERVE_CHARGE', secure: false, gate: 'allow_charge', confirm: null, name: "Set the car's next charge" },  // sets the car's next charge time from opts.reservation (only with allow_charge)
 };
 // CMD - target: command limits (v1.3); the user's own limits are device settings, these are their defaults / ranges
 const CMD = {
@@ -239,7 +240,7 @@ const Homey = require('homey');                                  // Homey Apps S
 const crypto = require('crypto');                                // HMAC login fingerprint
 const { createToyota, chargeReservation } = require('../../lib/toyota'); // MyToyota client (+ v1.3 charge time check)
 
-class ToyotaCarDevice extends Homey.Device {
+class ToyotaCarDevice extends Homey.Device {                     // one Toyota car = one Homey device
   // ------------------------------------------------------------------------
   // onInit - take the pairing tokens, start the timer; first read after TOYOTA.firstMs
   // ------------------------------------------------------------------------
@@ -256,9 +257,9 @@ class ToyotaCarDevice extends Homey.Device {
     });
     const pt = this.getStoreValue('pairTokens');                 // tokens of the pairing login (once)
     if (pt) {
-      await this.setStoreValue('tokens', pt);
+      await this.setStoreValue('tokens', pt);                    // pairing tokens become the login tokens
       await this.setStoreValue('tokensKey', this._loginKey());   // they belong to the login typed at pairing
-      await this.unsetStoreValue('pairTokens');
+      await this.unsetStoreValue('pairTokens');                  // pairing tokens are used once: removed
     }
     this.loginGen = 0;                                           // review: +1 on every login change (stale results ignored)
     this.settingsChanging = false;                               // review: true while new settings are being saved
@@ -267,16 +268,16 @@ class ToyotaCarDevice extends Homey.Device {
     this.tickTimer = this.homey.setInterval(() => this.maybeRead('timer'), TOYOTA.tickMs); // then check every minute
     const ao = this._offMap();                                   // v1.3: lights still to switch off (app restarted)
     Object.keys(ao).forEach((k) => this._armOff(k, Math.max(AUTO_OFF.bootMs, Number(ao[k]) - Date.now())));
-    this.log('Toyota car started - read only, every', this._intervalMin(), 'min');
+    this.log('Toyota car started - read only, every', this._intervalMin(), 'min');  // start line in the app log with the read interval
   }
 
   // onUninit / onDeleted - stop the timers
   async onUninit() { this._stop(); }
   async onDeleted() { this.deleted = true; this._stop(); }   // v1.3: deleted = confirmation / auto-off stop
   _stop() {
-    if (this.firstTimer) this.homey.clearTimeout(this.firstTimer);
-    if (this.tickTimer) this.homey.clearInterval(this.tickTimer);
-    if (this.settingsTimer) this.homey.clearTimeout(this.settingsTimer);
+    if (this.firstTimer) this.homey.clearTimeout(this.firstTimer);  // stop the first-read timer
+    if (this.tickTimer) this.homey.clearInterval(this.tickTimer);  // stop the every-minute tick
+    if (this.settingsTimer) this.homey.clearTimeout(this.settingsTimer);  // stop the after-settings read timer
     Object.keys(this.offTimers || {}).forEach((k) => this._clearOff(k)); // v1.3 (the store keeps autoOff for the next start)
     this.firstTimer = null; this.tickTimer = null; this.settingsTimer = null;
   }
@@ -295,15 +296,15 @@ class ToyotaCarDevice extends Homey.Device {
     this.settingsChanging = true;                                // review: getSetting() still gives the OLD login until saved
     await this.setStoreValue('block', null);                     // the person typed a new login: one try allowed
     await this.setStoreValue('deniedUntil', 0);
-    await this.setStoreValue('deniedOverride', false);
-    await this.setStoreValue('fails', 0);
+    await this.setStoreValue('deniedOverride', false);           // the one early try of a 12 h wait is available again
+    await this.setStoreValue('fails', 0);                        // failures in a row back to 0
     await this.setStoreValue('triedAt', 0);                      // next tick may read
     if (this.settingsTimer) this.homey.clearTimeout(this.settingsTimer);
     this.settingsTimer = this.homey.setTimeout(() => {           // after the new settings are saved
       this.settingsChanging = false;
-      this.settingsTimer = null;
-      this.maybeRead('settings');
-    }, 3000);
+      this.settingsTimer = null;                                 // timer has fired
+      this.maybeRead('settings');                                // read with the new login
+    }, 3000);                                                    // 3 s after the change (the settings are saved by then)
   }
 
   // _get - one store value with a default when it is not set
@@ -314,7 +315,7 @@ class ToyotaCarDevice extends Homey.Device {
 
   // _set - one store value; never throws (logged)
   _set(key, value) {
-    return this.setStoreValue(key, value).catch((e) => this.error('store', key, e.message));
+    return this.setStoreValue(key, value).catch((e) => this.error('store', key, e.message));  // save; a failed save is only logged
   }
 
   // _intervalMin - read interval in minutes from the settings (never below TOYOTA.minMinutes)
@@ -329,28 +330,28 @@ class ToyotaCarDevice extends Homey.Device {
     const p = String(this.getSetting('password') || '');         // password
     let salt = this.getStoreValue('salt');                       // random secret, made once
     if (!salt) { salt = crypto.randomBytes(16).toString('hex'); this._set('salt', salt); }
-    return crypto.createHmac('sha256', salt).update(u + '\n' + p).digest('hex').slice(0, 16);
+    return crypto.createHmac('sha256', salt).update(u + '\n' + p).digest('hex').slice(0, 16);  // HMAC-SHA256 of e-mail + password, first 16 hex chars
   }
 
   // _tz - the Homey's time zone (fallback TZ_FALLBACK)
   _tz() {
-    try { return this.homey.clock.getTimezone() || TZ_FALLBACK; } catch (e) { return TZ_FALLBACK; }
+    try { return this.homey.clock.getTimezone() || TZ_FALLBACK; } catch (e) { return TZ_FALLBACK; }  // Homey time zone; fallback when empty or unreadable
   }
 
   // _hhmm - local HH:MM of ms (Homey time zone)
   _hhmm(ms) {
     const q = {};                                                // date parts
     new Intl.DateTimeFormat('en-GB', { timeZone: this._tz(), hour: '2-digit', minute: '2-digit', hour12: false })
-      .formatToParts(new Date(ms)).forEach((x) => { q[x.type] = x.value; });
-    return q.hour + ':' + q.minute;
+      .formatToParts(new Date(ms)).forEach((x) => { q[x.type] = x.value; });  // split the time into parts (hour, minute)
+    return q.hour + ':' + q.minute;                              // HH:MM
   }
 
   // _day - local date YYYY-MM-DD of ms (Homey time zone)
   _day(ms) {
     const q = {};                                                // date parts
     new Intl.DateTimeFormat('en-US', { timeZone: this._tz(), year: 'numeric', month: '2-digit', day: '2-digit' })
-      .formatToParts(new Date(ms)).forEach((x) => { q[x.type] = x.value; });
-    return q.year + '-' + q.month + '-' + q.day;
+      .formatToParts(new Date(ms)).forEach((x) => { q[x.type] = x.value; });  // split the date into parts (year, month, day)
+    return q.year + '-' + q.month + '-' + q.day;                 // YYYY-MM-DD
   }
 
   // _when - local "D Mon HH:MM" of an ISO time (capability "Car last reported")
@@ -365,7 +366,7 @@ class ToyotaCarDevice extends Homey.Device {
   // maybeRead - start a read when due (interval, back-off, login block, 12 h wait); never throws
   // ------------------------------------------------------------------------
   maybeRead(source) {
-    try {
+    try {                                                        // never throws (called by the timer)
       if (this.busy || this.settingsChanging) return;            // review: never read with a half-saved login
       if (!this.getSetting('username') || !this.getSetting('password')) return; // no login typed
       const block = this._get('block', null);                    // login fingerprint that was refused
@@ -382,7 +383,7 @@ class ToyotaCarDevice extends Homey.Device {
       }
       this.read(source).catch(() => {});                         // result stored; errors already logged
     } catch (e) {
-      this.error('Toyota read not started:', e.message);
+      this.error('Toyota read not started:', e.message);         // log only; the next tick tries again
     }
   }
 
@@ -393,17 +394,18 @@ class ToyotaCarDevice extends Homey.Device {
   // - at most one cloud read per TOYOTA.actionGapMs; a run within that gap returns the last result
   // ------------------------------------------------------------------------
   async manualRead() {
-    if (this.settingsChanging) return { ok: false, at: new Date().toISOString(), error: this._t('read.busy') };
+    if (this.settingsChanging) return { ok: false, at: new Date().toISOString(), error: this._t('read.busy') };  // new settings are being saved: no read now
     const block = this._get('block', null);                      // refused login fingerprint
     if (block && block === this._loginKey()) return { ok: false, at: new Date().toISOString(), error: this._t('warn.login') };
-    if (Date.now() < Number(this._get('deniedUntil', 0))) {
+    if (Date.now() < Number(this._get('deniedUntil', 0))) {      // still in the 12 h wait after "data refused"
+      // the one early try of this wait was already used: refuse
       if (this._get('deniedOverride', false)) return { ok: false, at: new Date().toISOString(), error: this._t('warn.denied') };
       await this.setStoreValue('deniedOverride', true);          // one early try per wait
       await this.setStoreValue('deniedUntil', 0);
     }
     const since = Date.now() - Number(this._get('triedAt', 0));  // ms since the last try
     if (since >= 0 && since < TOYOTA.actionGapMs) return this._get('last', { ok: false, at: new Date().toISOString(), error: this._t('read.busy') });
-    return this.read('action');
+    return this.read('action');                                  // one cloud read now
   }
 
   // ------------------------------------------------------------------------
@@ -411,17 +413,17 @@ class ToyotaCarDevice extends Homey.Device {
   // fires the triggers. Returns last. Never throws.
   // ------------------------------------------------------------------------
   async read(source) {
-    if (this.busy) return { ok: false, at: new Date().toISOString(), error: this._t('read.busy') };
+    if (this.busy) return { ok: false, at: new Date().toISOString(), error: this._t('read.busy') };  // a read or command is running: refuse
     const key = this._loginKey();                                // login of this try (the block uses it); review: before busy
     const gen = this.loginGen;                                   // review: login generation of this try
-    this.busy = true;
+    this.busy = true;                                            // mark busy (no second read / command meanwhile)
     const at = new Date().toISOString();                         // time of this try
     let out;                                                     // result stored in last
     try {
-      await this._set('triedAt', Date.now());
+      await this._set('triedAt', Date.now());                    // time of this try (interval and action gap count from here)
       const same = this._get('tokensKey', null) === key;         // stored tokens belong to this login
       const client = createToyota({ username: String(this.getSetting('username') || '').trim(),
-        password: String(this.getSetting('password') || ''), vin: this.getData().id,
+        password: String(this.getSetting('password') || ''), vin: this.getData().id,  // password + this car's VIN
         tokens: same ? this._get('tokens', null) : null, request: this.request }); // request = desk-test fake
       try {
         const r = await client.readElectric();                   // GET car list + electric status (+ 3 cached reads)
@@ -433,12 +435,13 @@ class ToyotaCarDevice extends Homey.Device {
         if (r.doorsSupported === true || r.doorsSupported === false) await this._set('noDoors', !r.doorsSupported); // v1.1.1
         await this._set('quickAt', Date.now());                  // v1.1.1: this read also read the doors
         await this._set('good', out);
-        await this._set('fails', 0);
-        await this._set('block', null);
-        await this._set('deniedUntil', 0);
-        await this._set('deniedOverride', false);
+        await this._set('fails', 0);                             // failures in a row back to 0
+        await this._set('block', null);                          // a good read: no login block
+        await this._set('deniedUntil', 0);                       // no 12 h wait
+        await this._set('deniedOverride', false);                // early-try flag cleared
+        // app log: the main values of this read
         this.log('Toyota read OK (' + source + '): battery', r.batteryPct + '%, range', r.rangeKm, 'km, car reported', r.carAt,
-          (out.extraErrors.length ? '| extra reads failed: ' + out.extraErrors.join(', ') : ''));
+          (out.extraErrors.length ? '| extra reads failed: ' + out.extraErrors.join(', ') : ''));  // plus the extra reads that failed, if any
         // v1.3.2: a lights-off warning is shown once: the next good read at least AUTO_OFF.warnKeepMs after it drops it
         const warnAge = Date.now() - Number(this._get('offWarnAt', 0) || 0); // ms since the lights-off warning was set
         if (this._get('offWarn', false) && warnAge >= AUTO_OFF.warnKeepMs) await this._set('offWarn', false);
@@ -449,36 +452,37 @@ class ToyotaCarDevice extends Homey.Device {
         await this._set('tokens', client.tokens());              // keep (refreshed) tokens even after a data error
         await this._set('tokensKey', key);
       }
-    } catch (e) {
-      out = { ok: false, at, error: e.message, code: e.code || null };
+    } catch (e) {                                                // read failed: store the reason, apply the lock-out rules
+      out = { ok: false, at, error: e.message, code: e.code || null };  // result of this failed try
       const why = this._t('why.' + (['login', 'denied', 'net', 'http', 'data', 'auth'].includes(e.code) ? e.code : 'other')); // short reason
       const good = this._get('good', null);                      // last good read
       const status = '⚠️ ' + this._hhmm(Date.now()) + ' ' + why;  // "⚠️ HH:MM reason" (same style as the private courier app)
       this.setCapabilityValue('toyota_read_status', status).catch(() => {});
       if (good) this._fire(Object.assign({}, good, { readStatus: status }), false); // last known values stay
       if (this.driver.failTrigger) this.driver.failTrigger.trigger(this, { reason: why }).catch((x) => this.error('trigger', x.message));
-      if (gen !== this.loginGen) {
+      if (gen !== this.loginGen) {                               // the login changed while this read ran
         this.log('Toyota read with the old login failed after a login change - ignored');  // review: new login keeps its chance
       } else if (e.code === 'login') {
         await this._set('block', key);                           // never retry this login by itself (the one that was sent)
         this.setWarning(this._t('warn.login')).catch(() => {});
+        // app log: login blocked
         this.error('Toyota login refused (' + source + '): no automatic reads until the login is changed -', e.message);
         this._blockSameLogin();                                  // review: other cars of this account stop too
       } else if (e.code === 'denied') {
         await this._set('deniedUntil', Date.now() + TOYOTA.deniedMs); // no reads for 12 h
         this.setWarning(this._t('warn.denied')).catch(() => {});
-        this.error('Toyota data refused right after login (' + source + '): next try in 12 h -', e.message);
-      } else {
+        this.error('Toyota data refused right after login (' + source + '): next try in 12 h -', e.message);  // app log: 12 h wait
+      } else {                                                   // other failure (network, HTTP, data)
         const fails = Number(this._get('fails', 0)) + 1;         // failures in a row, this one included
         await this._set('fails', fails);
-        if (fails >= TOYOTA.backoffAfter) this.setWarning(this._t('warn.backoff', { why })).catch(() => {});
-        this.error('Toyota read failed (' + source + '), failures in a row:', fails, '-', e.message);
+        if (fails >= TOYOTA.backoffAfter) this.setWarning(this._t('warn.backoff', { why })).catch(() => {});  // after TOYOTA.backoffAfter failures: warning (reads every 60 min)
+        this.error('Toyota read failed (' + source + '), failures in a row:', fails, '-', e.message);  // app log: failure count
       }
-    } finally {
-      this.busy = false;
+    } finally {                                                  // always free "busy"
+      this.busy = false;                                         // read finished
     }
-    await this._set('last', out);
-    return out;
+    await this._set('last', out);                                // store this try as last
+    return out;                                                  // result of this try
   }
 
   // ------------------------------------------------------------------------
@@ -494,8 +498,8 @@ class ToyotaCarDevice extends Homey.Device {
   // (login typed, no login block, no 12 h wait, no back-off, no read running). Never throws.
   // ------------------------------------------------------------------------
   _maybeQuick() {
-    try {
-      if (this.busy || this.settingsChanging) return;
+    try {                                                        // never throws (timer path)
+      if (this.busy || this.settingsChanging) return;            // a read runs or settings are being saved: skip
       if (this._get('tokensKey', null) !== this._loginKey()) return; // tokens of another login: wait for a full read
       const slow = Date.now() < Number(this._get('slowUntil', 0)); // Toyota said "too many requests" recently
       const every = slow ? TOYOTA.lockSlowMs : this._lockMin() * 60000; // ms between lock checks
@@ -503,7 +507,7 @@ class ToyotaCarDevice extends Homey.Device {
       if (since >= 0 && since < every - TOYOTA.tickSlackMs) return;
       this.quickRead().catch(() => {});                          // errors already logged
     } catch (e) {
-      this.error('Toyota lock check not started:', e.message);
+      this.error('Toyota lock check not started:', e.message);   // log only; the next tick tries again
     }
   }
 
@@ -512,35 +516,35 @@ class ToyotaCarDevice extends Homey.Device {
   // Failures only log (the full read keeps its own failure rules); HTTP 429 slows the lock check. Never throws.
   // ------------------------------------------------------------------------
   async quickRead() {
-    if (this.busy) return;
+    if (this.busy) return;                                       // a read / command is running: skip this check
     const key = this._loginKey();                                // login these tokens belong to
     this.busy = true;                                            // shared with read(): never two token users at once
     try {
-      await this._set('quickAt', Date.now());
-      const client = createToyota({ username: String(this.getSetting('username') || '').trim(),
-        password: String(this.getSetting('password') || ''), vin: this.getData().id,
+      await this._set('quickAt', Date.now());                    // time of this check (also counts when it fails)
+      const client = createToyota({ username: String(this.getSetting('username') || '').trim(),  // MyToyota client with the stored tokens
+        password: String(this.getSetting('password') || ''), vin: this.getData().id,  // password + this car's VIN
         tokens: this._get('tokens', null), request: this.request }); // request = desk-test fake
       try {
         const r = await client.readDoors({ doors: !this._get('noDoors', false) }); // 1-2 GETs (+ renewal), never a login
         await this._applyQuick(r);                               // v1.3: own function (also used by the confirmation)
         if (this._get('slowWarned', false)) {                    // our own "too many requests" warning: clear it
           await this._set('slowWarned', false);
-          this.unsetWarning().catch(() => {});
+          this.unsetWarning().catch(() => {});                   // remove the device warning
         }
-      } finally {
+      } finally {                                                // keep the renewed tokens even when the read failed
         if (this._get('tokensKey', null) === key) await this._set('tokens', client.tokens()); // renewed tokens kept
       }
-    } catch (e) {
-      if (e.code === 'rate') {
-        await this._set('slowUntil', Date.now() + TOYOTA.lockSlowMs);
-        await this._set('slowWarned', true);
-        this.setWarning(this._t('warn.slow')).catch(() => {});
-        this.error('Toyota lock check: too many requests - every 60 min for the next hour');
-      } else {
-        this.log('Toyota lock check skipped/failed (' + (e.code || '?') + '):', e.message);
+    } catch (e) {                                                // check failed: too many requests slows down, else log only
+      if (e.code === 'rate') {                                   // Toyota said "too many requests" (HTTP 429)
+        await this._set('slowUntil', Date.now() + TOYOTA.lockSlowMs);  // lock checks every 60 min for the next 60 min
+        await this._set('slowWarned', true);                     // remember the warning is ours (next good check clears it)
+        this.setWarning(this._t('warn.slow')).catch(() => {});   // show the warning
+        this.error('Toyota lock check: too many requests - every 60 min for the next hour');  // app log: slowed down
+      } else {                                                   // other failure: log only
+        this.log('Toyota lock check skipped/failed (' + (e.code || '?') + '):', e.message);  // app log: code + reason
       }
-    } finally {
-      this.busy = false;
+    } finally {                                                  // always free "busy"
+      this.busy = false;                                         // check finished
     }
   }
 
@@ -549,24 +553,24 @@ class ToyotaCarDevice extends Homey.Device {
   // Locked / Open / pre-heat only; "Last read" stays as it is. Never throws.
   // ------------------------------------------------------------------------
   async _applyQuick(r) {
-    try {
+    try {                                                        // never throws
       const good = this._get('good', null);                      // last good full read
-      if (!good || !r || !(r.doors || r.climate)) return;
-      if (r.doors) {
-        if (r.doors.locked === true || r.doors.locked === false) good.locked = r.doors.locked;
-        good.openText = (r.doors.open || []).length ? r.doors.open.join(', ') : this._t('read.closed');
+      if (!good || !r || !(r.doors || r.climate)) return;        // no full read yet or nothing new: keep as it is
+      if (r.doors) {                                             // door report present
+        if (r.doors.locked === true || r.doors.locked === false) good.locked = r.doors.locked;  // take the lock state only when the car sent one
+        good.openText = (r.doors.open || []).length ? r.doors.open.join(', ') : this._t('read.closed');  // open doors / windows, or "all closed"
       }
       if (r.climate) {                                           // v1.2: pre-heat state, same rules as _carStats
         good.preheatRunning = !!r.climate.running;
         const num = (v, o) => (v !== null && v !== undefined && Number.isFinite(Number(v)) ? Number(v) : o); // new number or old
         good.cabinC = num(r.climate.cabinC, good.cabinC);
-        good.preheatTargetC = num(r.climate.targetC, good.preheatTargetC);
-        good.heaters = r.climate.running ? (r.climate.heaters || []).join(', ') : '';
+        good.preheatTargetC = num(r.climate.targetC, good.preheatTargetC);  // new target °C or the old one
+        good.heaters = r.climate.running ? (r.climate.heaters || []).join(', ') : '';  // heaters only while pre-heat runs
       }
-      await this._set('good', good);
+      await this._set('good', good);                             // save the updated last good values
       await this._show(Object.assign({}, good, { readStatus: this.getCapabilityValue('toyota_read_status') || good.readStatus })); // review: keep "Last read" as it is
     } catch (e) {
-      this.error('Toyota quick values not applied:', e.message);
+      this.error('Toyota quick values not applied:', e.message); // log only
     }
   }
 
@@ -596,7 +600,7 @@ class ToyotaCarDevice extends Homey.Device {
     const waitS = Number.isFinite(capS) ? Math.min(setS, capS) : setS; // v1.4.1 review: a button press waits less
     const until = Date.now() + waitS * 1000;                     // give up after this
     while (this.busy && Date.now() < until) await new Promise((res) => this.homey.setTimeout(res, 500));
-    if (this.busy) throw this._local(this._t('read.busy'));
+    if (this.busy) throw this._local(this._t('read.busy'));      // still busy after the wait: refuse
     this.busy = true;                                            // one token user at a time
   }
 
@@ -611,12 +615,12 @@ class ToyotaCarDevice extends Homey.Device {
     const key = cmd === 'stop' ? 'preheat_stop' : 'preheat_start'; // v1.4: record key
     const rec = this._recNew(key, this._t('rec.name.' + key), source === 'button' ? 'button' : 'flow'); // v1.4 record; v1.4.1 button
     try {
-      const r = await this._preheatCommand(cmd, opts, rec);
-      await this._recEnd(rec, true, this._t('cmd.accepted', { cmd: this._t('rec.name.' + key) }));
-      return r;
-    } catch (e) {
-      await this._recEnd(rec, false, e.message);
-      throw e;
+      const r = await this._preheatCommand(cmd, opts, rec);      // run the guarded command
+      await this._recEnd(rec, true, this._t('cmd.accepted', { cmd: this._t('rec.name.' + key) }));  // record: accepted
+      return r;                                                  // true = accepted
+    } catch (e) {                                                // refused or failed
+      await this._recEnd(rec, false, e.message);                 // record: failed + reason
+      throw e;                                                   // pass the reason to the Flow / button
     }
   }
 
@@ -626,14 +630,14 @@ class ToyotaCarDevice extends Homey.Device {
     if (this.settingsChanging || !this.getSetting('username') || !this.getSetting('password')) throw this._local(this._t('ph.nologin'));
     const block = this._get('block', null);                      // refused login fingerprint
     if (block && block === this._loginKey()) throw this._local(this._t('warn.login'));
-    if (Date.now() < Number(this._get('deniedUntil', 0))) throw this._local(this._t('warn.denied'));
+    if (Date.now() < Number(this._get('deniedUntil', 0))) throw this._local(this._t('warn.denied'));  // in the 12 h wait: refuse
     const t = Number(opts && opts.tempC);                        // chosen °C (start)
     if (!stop && (!Number.isFinite(t) || t < PREHEAT.tempMin || t > PREHEAT.tempMax)) throw this._local(this._t('ph.temp', { min: PREHEAT.tempMin, max: PREHEAT.tempMax }));
     await this._takeBusy(rec && rec.source === 'button' ? BTN.busyS : null); // review B1; v1.4.1: button = short wait
     const key = this._loginKey();                                // login the tokens belong to
     let client = null;                                           // MyToyota client
     try {
-      if (this._get('tokensKey', null) !== key) throw this._local(this._t('ph.nologin'));
+      if (this._get('tokensKey', null) !== key) throw this._local(this._t('ph.nologin'));  // stored tokens belong to another login: refuse
       const now = Date.now();                                    // ms
       const today = this._day(now);                              // local date
       if (stop) {
@@ -644,13 +648,13 @@ class ToyotaCarDevice extends Homey.Device {
         const winMin = this._cmdNum('preheat_stop_window_min', PH_STOP.min, PH_STOP.max, PH_STOP.dflt); // setting
         const sinceStart = now - Number(this._get('phStartAt', 0)); // ms since our own last start
         const recentStart = sinceStart >= 0 && sinceStart < winMin * 60000;
-        if (!(g && g.preheatRunning === true) && !recentStart) throw this._local(this._t('ph.notrunning'));
+        if (!(g && g.preheatRunning === true) && !recentStart) throw this._local(this._t('ph.notrunning'));  // not running and no recent start of our own: refuse
         const stopMax = this._cmdNum('secure_daily', SECURE.dailyMin, SECURE.dailyMax, SECURE.dailyDefault); // setting
         const sd = this._get('secDay', null);                    // { day, n } shared with lock / off
         if (sd && sd.day === today && Number(sd.n) >= stopMax) throw this._local(this._t('ph.stopdaily', { max: stopMax }));
         await this._set('secAt', now);                           // counted before sending (a time-out still counts)
         await this._set('secDay', { day: today, n: (sd && sd.day === today ? Number(sd.n) || 0 : 0) + 1 });
-      } else {
+      } else {                                                   // start: start gap, daily count, fresh read, battery
         const since = now - Number(this._get('phStartAt', 0));   // ms since the last start
         const gapMin = this._phNum('preheat_gap_min', PH_GAP.min, PH_GAP.max, PH_GAP.dflt); // setting (default 10)
         if (since >= 0 && since < gapMin * 60000) throw this._local(this._t('ph.gap', { min: gapMin }));
@@ -667,8 +671,8 @@ class ToyotaCarDevice extends Homey.Device {
         await this._set('phStartAt', now);                       // counted before sending (a time-out still counts)
         await this._set('phDay', { day: today, starts: starts + 1 });
       }
-      client = createToyota({ username: String(this.getSetting('username') || '').trim(),
-        password: String(this.getSetting('password') || ''), vin: this.getData().id,
+      client = createToyota({ username: String(this.getSetting('username') || '').trim(),  // MyToyota client with the stored tokens
+        password: String(this.getSetting('password') || ''), vin: this.getData().id,  // password + this car's VIN
         tokens: this._get('tokens', null), request: this.request }); // request = desk-test fake
       let r;                                                     // Toyota's answer
       rec.sentMs = Date.now();                                   // v1.4: sent to the cloud
@@ -678,13 +682,14 @@ class ToyotaCarDevice extends Homey.Device {
       } catch (e) {
         this._recAnswer(rec, null, e);                           // v1.4: refused / no answer + code
         this.error('Toyota pre-heat ' + (stop ? 'stop' : 'start') + ' failed (' + (e.code || '?') + '):', e.message);
-        if (e.code === 'rate') await this._slowDown();
-        throw new Error(e.code === 'skip' || e.code === 'unauth' ? this._t('ph.nologin') : e.message);
+        if (e.code === 'rate') await this._slowDown();           // too many requests: slow the lock checks
+        throw new Error(e.code === 'skip' || e.code === 'unauth' ? this._t('ph.nologin') : e.message);  // token problem = "no login" text, else Toyota's reason
       }
+      // app log: accepted + request number
       this.log('Toyota pre-heat ' + (stop ? 'stop' : 'start') + ' accepted (request ' + (r.requestNo || '?') + ')');
       await this._set('quickAt', 0);                             // next tick (within a minute) reads the result
       return true;
-    } finally {
+    } finally {                                                  // keep renewed tokens, free "busy"
       if (client && this._get('tokensKey', null) === key) await this._set('tokens', client.tokens()); // renewed tokens kept
       this.busy = false;
     }
@@ -692,9 +697,9 @@ class ToyotaCarDevice extends Homey.Device {
 
   // _slowDown - v1.3: Toyota said "too many requests": lock check every 60 min for 60 min + warning; never throws
   async _slowDown() {
-    await this._set('slowUntil', Date.now() + TOYOTA.lockSlowMs);
-    await this._set('slowWarned', true);
-    this.setWarning(this._t('warn.slow')).catch(() => {});
+    await this._set('slowUntil', Date.now() + TOYOTA.lockSlowMs);  // lock checks every 60 min for the next 60 min
+    await this._set('slowWarned', true);                         // remember the warning is ours
+    this.setWarning(this._t('warn.slow')).catch(() => {});       // show the warning
   }
 
   // ------------------------------------------------------------------------
@@ -712,12 +717,12 @@ class ToyotaCarDevice extends Homey.Device {
     try {
       const result = await this._carCommand(key, c, label, opts || {}, rec); // result text
       await this._recEnd(rec, true, result);
-      this._cmdDone(label, true, result);
+      this._cmdDone(label, true, result);                        // trigger "A car command finished" (ok)
       await this._afterCommand(key, true);                       // lights auto-off
       return result;
-    } catch (e) {
-      await this._recEnd(rec, false, e.message);
-      this._cmdDone(label, false, e.message);
+    } catch (e) {                                                // refused or failed
+      await this._recEnd(rec, false, e.message);                 // record: failed + reason
+      this._cmdDone(label, false, e.message);                    // trigger "A car command finished" (not ok)
       if (e.maybeSent) await this._afterCommand(key, false);     // review S3: no answer - the light may be on anyway
       throw e;
     }
@@ -728,16 +733,16 @@ class ToyotaCarDevice extends Homey.Device {
   // One pending off per light (review S2): store autoOff { hazard_off: atMs, headlight_off: atMs }. Never throws.
   // ------------------------------------------------------------------------
   async _afterCommand(key, ok) {
-    try {
+    try {                                                        // never throws
       const map = Object.assign({}, this._offMap());             // pending offs
       if (ok && map[key]) {                                      // this off was sent (by a Flow or by us)
         delete map[key];
-        await this._set('autoOff', map);
-        this._clearOff(key);
+        await this._set('autoOff', map);                         // save the pending offs without it
+        this._clearOff(key);                                     // stop its timer
       }
       if (ok && Object.values(AUTO_OFF.pairs).includes(key) && this._get('offWarn', false)) { // an off worked: drop our warning
         await this._set('offWarn', false);
-        this.unsetWarning().catch(() => {});
+        this.unsetWarning().catch(() => {});                     // remove the device warning
       }
       const off = AUTO_OFF.pairs[key];                           // off command for an "on" command
       if (!off) return;
@@ -745,9 +750,9 @@ class ToyotaCarDevice extends Homey.Device {
       if (min <= 0) return;
       map[off] = Date.now() + min * 60000;                       // when to switch it off
       await this._set('autoOff', map);
-      this._armOff(off, min * 60000);
-    } catch (e) {
-      this.error('Toyota auto-off not armed:', e.message);
+      this._armOff(off, min * 60000);                            // start its timer
+    } catch (e) {                                                // arming failed: log only
+      this.error('Toyota auto-off not armed:', e.message);       // app log: reason
     }
   }
 
@@ -759,7 +764,7 @@ class ToyotaCarDevice extends Homey.Device {
     const offs = Object.values(AUTO_OFF.pairs);                  // v1.4.2: only offs that still exist (a 1.4.1 hazard_off is dropped)
     const out = {};                                              // kept pending offs
     Object.keys(all).forEach((k) => { if (offs.includes(k)) out[k] = all[k]; });
-    return out;
+    return out;                                                  // pending offs that are still valid
   }
 
   // _clearOff - v1.3: stop the timer of one pending off
@@ -770,10 +775,10 @@ class ToyotaCarDevice extends Homey.Device {
 
   // _armOff - v1.3: timer that sends one pending off after ms; never throws
   _armOff(offKey, ms) {
-    this._clearOff(offKey);
+    this._clearOff(offKey);                                      // one timer per off command
     this.offTries = this.offTries || {};                         // tries per off command
     this.offTries[offKey] = 0;
-    this.offTimers[offKey] = this.homey.setTimeout(() => this._runOff(offKey), Math.max(0, ms));
+    this.offTimers[offKey] = this.homey.setTimeout(() => this._runOff(offKey), Math.max(0, ms));  // send it after ms (never negative)
   }
 
   // ------------------------------------------------------------------------
@@ -782,28 +787,29 @@ class ToyotaCarDevice extends Homey.Device {
   // not answered by Toyota = ONE more try. Then a device warning that stays until an off works. Never throws.
   // ------------------------------------------------------------------------
   async _runOff(offKey) {
-    if (this.offTimers) delete this.offTimers[offKey];
-    if (this.deleted) return;
+    if (this.offTimers) delete this.offTimers[offKey];           // its timer has fired
+    if (this.deleted) return;                                    // device deleted: send nothing
     const at = Number(this._offMap()[offKey] || 0);              // when it was due (0 = no longer pending)
     if (!at) return;                                             // review nit: a Flow already sent it
     try {
       await this.carCommand(offKey, { source: 'auto' });         // lock / off command (always within its own limits); v1.4 record source
       this.log('Toyota auto-off sent:', offKey);
-    } catch (e) {
-      this.offTries = this.offTries || {};
+    } catch (e) {                                                // not sent: try again or warn
+      this.offTries = this.offTries || {};                       // tries per off command
       this.offTries[offKey] = (this.offTries[offKey] || 0) + 1;  // tries so far
       const keepMin = this._cmdNum('light_off_retry_min', AUTO_OFF.retryMin, AUTO_OFF.retryMax, AUTO_OFF.retryDflt); // setting
       const again = Date.now() < at + keepMin * 60000 && (e.local === true || this.offTries[offKey] < 2);
-      if (again) {
-        this.log('Toyota auto-off not sent yet (' + e.message + ') - trying again');
+      if (again) {                                               // still within the retry time: try again
+        this.log('Toyota auto-off not sent yet (' + e.message + ') - trying again');  // app log: retry
+        // next try after the lock / off gap + AUTO_OFF.retryExtraMs
         this.offTimers[offKey] = this.homey.setTimeout(() => this._runOff(offKey), this._secGapS() * 1000 + AUTO_OFF.retryExtraMs);
-        return;
+        return;                                                  // wait for that try
       }
-      this.error('Toyota auto-off failed:', e.message);
+      this.error('Toyota auto-off failed:', e.message);          // app log: given up
       const map = Object.assign({}, this._offMap());             // drop it, warn the person
       delete map[offKey];
-      await this._set('autoOff', map);
-      await this._set('offWarn', true);
+      await this._set('autoOff', map);                           // save the pending offs without it
+      await this._set('offWarn', true);                          // remember a lights-off warning is shown
       await this._set('offWarnAt', Date.now());                  // v1.3.2: when the warning was set (next read drops it)
       this.setWarning(this._t('cmd.offfailed', { cmd: this._t('cmd.name.' + offKey) })).catch(() => {});
     }
@@ -811,22 +817,23 @@ class ToyotaCarDevice extends Homey.Device {
 
   // _cmdDone - v1.3: trigger "A car command finished"; never throws
   _cmdDone(label, ok, result) {
-    try {
+    try {                                                        // never throws
+      // fire the trigger with command name, ok and result text
       if (this.driver.cmdTrigger) this.driver.cmdTrigger.trigger(this, { command: String(label), ok: ok === true, result: String(result || '') })
-        .catch((e) => this.error('Toyota command trigger failed:', e.message));
-    } catch (e) {
-      this.error('Toyota command trigger not fired:', e.message);
+        .catch((e) => this.error('Toyota command trigger failed:', e.message));  // a trigger failure is only logged
+    } catch (e) {                                                // trigger not fired
+      this.error('Toyota command trigger not fired:', e.message);  // app log: reason
     }
   }
 
   // _secGapS - v1.3: seconds between securing commands (setting secure_gap_s)
   _secGapS() {
-    return this._cmdNum('secure_gap_s', SECURE.gapMin, SECURE.gapMax, SECURE.gapDefault);
+    return this._cmdNum('secure_gap_s', SECURE.gapMin, SECURE.gapMax, SECURE.gapDefault);  // setting within its range, else the default
   }
 
   // _cmdNum - v1.3: a command setting as a number within [lo, hi], else dflt
   _cmdNum(key, lo, hi, dflt) {
-    return this._phNum(key, lo, hi, dflt);
+    return this._phNum(key, lo, hi, dflt);                       // same rule as the pre-heat settings
   }
 
   // ------------------------------------------------------------------------
@@ -834,10 +841,12 @@ class ToyotaCarDevice extends Homey.Device {
   // e.maybeSent = Toyota did not answer, the car may have done it). Review B1: limits checked AFTER taking "busy".
   // ------------------------------------------------------------------------
   async _carCommand(key, c, label, opts, rec) {
+    // settings being saved or no login typed: refuse
     if (this.settingsChanging || !this.getSetting('username') || !this.getSetting('password')) throw this._local(this._t('ph.nologin'));
     const block = this._get('block', null);                      // refused login fingerprint
     if (block && block === this._loginKey()) throw this._local(this._t('warn.login'));
-    if (Date.now() < Number(this._get('deniedUntil', 0))) throw this._local(this._t('warn.denied'));
+    if (Date.now() < Number(this._get('deniedUntil', 0))) throw this._local(this._t('warn.denied'));  // in the 12 h wait: refuse
+    // the command needs a device setting that is off: refuse
     if (c.gate && this.getSetting(c.gate) !== true) throw this._local(this._t('cmd.gate.' + c.gate, { cmd: label }));
     if (c.none) throw this._local(this._t(c.none));             // v1.4.2: Toyota has no such command (never sent)
     if (c.value === 'RESERVE_CHARGE') {                          // review S8: a wrong time is refused before it counts
@@ -847,7 +856,7 @@ class ToyotaCarDevice extends Homey.Device {
     const lkey = this._loginKey();                               // login the tokens belong to
     let client = null;                                           // MyToyota client
     try {
-      if (this._get('tokensKey', null) !== lkey) throw this._local(this._t('ph.nologin'));
+      if (this._get('tokensKey', null) !== lkey) throw this._local(this._t('ph.nologin'));  // stored tokens belong to another login: refuse
       const now = Date.now();                                    // ms (after the wait - review B1)
       const today = this._day(now);                              // local date
       if (c.secure) {
@@ -859,7 +868,7 @@ class ToyotaCarDevice extends Homey.Device {
         if (d && d.day === today && Number(d.n) >= max) throw this._local(this._t('cmd.securedaily', { max }));
         await this._set('secAt', now);                           // counted before sending (a time-out still counts)
         await this._set('secDay', { day: today, n: (d && d.day === today ? Number(d.n) || 0 : 0) + 1 });
-      } else {
+      } else {                                                   // normal command: the user's limits
         const gapMin = this._cmdNum('cmd_gap_min', CMD.gapMin, CMD.gapMax, CMD.gapDefault); // setting
         const since = now - Number(this._get('cmdAt', 0));       // ms since the last command
         if (gapMin > 0 && since >= 0 && since < gapMin * 60000) throw this._local(this._t('cmd.gap', { min: gapMin }));
@@ -875,8 +884,8 @@ class ToyotaCarDevice extends Homey.Device {
         await this._set('cmdAt', now);                           // counted before sending (a time-out still counts)
         await this._set('cmdDay', { day: today, n: (d && d.day === today ? Number(d.n) || 0 : 0) + 1 });
       }
-      client = createToyota({ username: String(this.getSetting('username') || '').trim(),
-        password: String(this.getSetting('password') || ''), vin: this.getData().id,
+      client = createToyota({ username: String(this.getSetting('username') || '').trim(),  // MyToyota client with the stored tokens
+        password: String(this.getSetting('password') || ''), vin: this.getData().id,  // password + this car's VIN
         tokens: this._get('tokens', null), request: this.request }); // request = desk-test fake
       const sentAt = Date.now();                                 // send time (confirmation must be newer)
       rec.sentMs = sentAt;                                       // v1.4: sent to the cloud
@@ -888,19 +897,20 @@ class ToyotaCarDevice extends Homey.Device {
       } catch (e) {
         this._recAnswer(rec, null, e);                           // v1.4: refused / no answer + code
         this.error('Toyota command ' + c.value + ' failed (' + (e.code || '?') + '):', e.message);
-        if (e.code === 'rate') await this._slowDown();
+        if (e.code === 'rate') await this._slowDown();           // too many requests: slow the lock checks
         const x = new Error(e.code === 'skip' || e.code === 'unauth' ? this._t('ph.nologin') : e.message); // reason
         x.maybeSent = e.code === 'net';                          // no answer: the car may have done it
         throw x;
       }
-      this.log('Toyota command ' + c.value + ' accepted');
+      this.log('Toyota command ' + c.value + ' accepted');       // app log: accepted
       await this._set('quickAt', 0);                             // next tick reads the result too
       const g = this._get('good', null);                         // review S6: does this car report a lock state at all?
       const lockKnown = g && (g.locked === true || g.locked === false);
+      // the car does not report this result: done once Toyota accepted it
       if (!c.confirm || (c.confirm !== 'charging' && (this._get('noDoors', false) || !lockKnown))) return this._t('cmd.accepted', { cmd: label });
       rec.confirm = 'waiting';                                   // v1.4: set to confirmed / not confirmed by _confirm
       return await this._confirm(client, c, label, sentAt, rec);
-    } finally {
+    } finally {                                                  // keep renewed tokens, free "busy"
       if (client && this._get('tokensKey', null) === lkey) await this._set('tokens', client.tokens()); // renewed tokens kept
       this.busy = false;
     }
@@ -925,30 +935,31 @@ class ToyotaCarDevice extends Homey.Device {
       const nextMs = early.length ? Math.max(0, sentAt + early.shift() - Date.now()) : stepMs; // v1.4.2: +4 s / +7 s first, then the poll step
       await new Promise((res) => this.homey.setTimeout(res, Math.max(0, Math.min(nextMs, until - Date.now())))); // review nit: never past the wait
       try {
-        if (c.confirm === 'charging') {
+        if (c.confirm === 'charging') {                          // charge now: wait for a charging report
           const ch = await client.readCharge();                  // one cached GET
           if (ch && this._isCharging(ch.chargingStatus) && fresh(ch.at)) {
             const g = this._get('good', null);                   // show it now
             if (g) { g.chargingStatus = ch.chargingStatus; if (ch.batteryPct !== null) g.batteryPct = ch.batteryPct; await this._set('good', g);
+              // show the new charging values now (keep "Last read")
               await this._show(Object.assign({}, g, { readStatus: this.getCapabilityValue('toyota_read_status') || g.readStatus })); }
-            return confirmed(ch.at);
+            return confirmed(ch.at);                             // confirmed: result text
           }
-        } else {
+        } else {                                                 // lock / unlock: wait for the lock report
           const r = await client.readDoors({ doors: true });     // one or two cached GETs
           await this._applyQuick(r);
           const want = c.confirm === 'locked';                   // locked wanted (lock) or not (unlock)
           if (r && r.doors && r.doors.locked === want && fresh(r.doors.at)) {
-            await this._set('quickAt', Date.now());
-            return confirmed(r.doors.at);
+            await this._set('quickAt', Date.now());              // this read counts as the lock check
+            return confirmed(r.doors.at);                        // confirmed: result text
           }
         }
-      } catch (e) {
+      } catch (e) {                                              // read failed: stop on rate / token problems, else keep waiting
         if (e.code === 'rate') { await this._slowDown(); throw unconfirmed(e.message); } // review S7
         if (['auth', 'unauth', 'skip', 'login', 'denied'].includes(e.code)) throw unconfirmed(e.message); // review nit: no repeat
         this.log('Toyota confirmation read failed (' + (e.code || '?') + '):', e.message);
       }
     }
-    throw unconfirmed('');
+    throw unconfirmed('');                                       // wait is over: not confirmed
   }
 
   // ------------------------------------------------------------------------
@@ -959,32 +970,33 @@ class ToyotaCarDevice extends Homey.Device {
   async _button(key) {
     let run;                                                     // the command's promise
     if (key === 'preheat_start') run = this.preheatCommand('start', { tempC: this._btnTemp() }, 'button');
-    else if (key === 'preheat_stop') run = this.preheatCommand('stop', {}, 'button');
-    else run = this.carCommand(key, { source: 'button' });
+    else if (key === 'preheat_stop') run = this.preheatCommand('stop', {}, 'button');  // pre-heat stop button
+    else run = this.carCommand(key, { source: 'button' });       // any other button = its car command
     const done = run.then(() => null, (e) => e);                 // error or null; never an unhandled rejection
     let timer = null;                                            // the wait timer (cleared when the command ends first)
     const late = new Promise((res) => { timer = this.homey.setTimeout(() => res(null), this.btnWaitMs || BTN.waitMs); }); // still waiting = fine (btnWaitMs = desk tests only)
     const e = await Promise.race([done, late]);
-    this.homey.clearTimeout(timer);
+    this.homey.clearTimeout(timer);                              // stop the wait timer
     if (e) throw e;                                              // the press shows the reason
   }
 
   // _btnTemp - v1.4.1: °C for the pre-heat button (setting button_preheat_temp, in Toyota's range, else 21)
   _btnTemp() {
-    return this._phNum('button_preheat_temp', PREHEAT.tempMin, PREHEAT.tempMax, BTN.tempDflt);
+    return this._phNum('button_preheat_temp', PREHEAT.tempMin, PREHEAT.tempMax, BTN.tempDflt);  // setting within Toyota's range, else BTN.tempDflt
   }
 
   // ------------------------------------------------------------------------
   // _recNew - v1.4 command record: a new record (pressed now); filled by the command, saved by _recEnd
   // ------------------------------------------------------------------------
   _recNew(key, label, source) {
+    // new record: pressed now, the rest is filled later
     return { command: key, name: String(label || key), source, pressedMs: Date.now(), sentMs: null, answeredMs: null,
-      answer: null, code: null, requestNo: null, confirm: null, confirmedMs: null, carReportAt: null };
+      answer: null, code: null, requestNo: null, confirm: null, confirmedMs: null, carReportAt: null };  // answer and confirmation fields
   }
 
   // _recAnswer - v1.4: Toyota's answer into the record (ans = { returnCode, requestNo } or e = the Error); never throws
   _recAnswer(rec, ans, e) {
-    if (!rec) return;
+    if (!rec) return;                                            // no record: nothing to do
     rec.answeredMs = Date.now();                                 // answer (or failure) time
     if (ans) { rec.answer = 'accepted'; rec.code = ans.returnCode ? String(ans.returnCode) : null; rec.requestNo = ans.requestNo || null; return; }
     const code = e && e.code ? String(e.code) : '?';             // lib code: refused / http / net / rate / unauth ...
@@ -1001,12 +1013,12 @@ class ToyotaCarDevice extends Homey.Device {
   async _recEnd(rec, ok, result) {
     const run = () => this._recEndNow(rec, ok, result);          // review 1 Dec #4: one record at a time per car
     this.recChain = (this.recChain || Promise.resolve()).then(run, run);
-    return this.recChain;
+    return this.recChain;                                        // resolves when this record is saved
   }
 
   // _recEndNow - v1.4: body of _recEnd (runs in the per-car queue); never throws
   async _recEndNow(rec, ok, result) {
-    try {
+    try {                                                        // never throws
       const endMs = Date.now();                                  // finished
       const iso = (ms) => (ms ? new Date(ms).toISOString() : null); // UTC time text
       const sec = (a, b) => (a && b ? Math.round((b - a) / 100) / 10 : null); // seconds, 0.1 s
@@ -1014,24 +1026,27 @@ class ToyotaCarDevice extends Homey.Device {
       if (!rec.confirm || rec.confirm === 'waiting') rec.confirm = rec.answer === 'not sent' ? 'not sent' // never left Homey
         : rec.answer === 'accepted' && rec.confirm === 'waiting' ? 'not confirmed' : 'not checked'; // no car check for this one
       const out = { command: rec.command, name: rec.name, source: rec.source, ok: ok === true,
+        // times as UTC text + Toyota's answer
         pressedAt: iso(rec.pressedMs), sentAt: iso(rec.sentMs), answeredAt: iso(rec.answeredMs), answer: rec.answer,
-        code: rec.code, requestNo: rec.requestNo, confirm: rec.confirm, confirmedAt: iso(rec.confirmedMs),
-        carReportAt: rec.carReportAt, endedAt: iso(endMs),
-        seconds: { pressedToSent: sec(rec.pressedMs, rec.sentMs), sentToAnswer: sec(rec.sentMs, rec.answeredMs),
-          sentToConfirmed: sec(rec.sentMs, rec.confirmedMs), total: sec(rec.pressedMs, endMs) },
-        result: String(result || '').slice(0, CMD_LOG.resultMax) };
+        code: rec.code, requestNo: rec.requestNo, confirm: rec.confirm, confirmedAt: iso(rec.confirmedMs),  // answer code, request number, confirmation
+        carReportAt: rec.carReportAt, endedAt: iso(endMs),       // car report time + end time
+        seconds: { pressedToSent: sec(rec.pressedMs, rec.sentMs), sentToAnswer: sec(rec.sentMs, rec.answeredMs),  // seconds per step: pressed -> sent, sent -> answer
+          sentToConfirmed: sec(rec.sentMs, rec.confirmedMs), total: sec(rec.pressedMs, endMs) },  // sent -> confirmed, total
+        result: String(result || '').slice(0, CMD_LOG.resultMax) };  // result text, cut to CMD_LOG.resultMax
       const prev = this._get('cmdLog', null);                    // earlier records (newest last)
       const list = (Array.isArray(prev) ? prev : []).concat([out]).slice(-CMD_LOG.keep);
-      await this._set('cmdLog', list);
-      this.log('Toyota command record:', JSON.stringify(out));
-      const kind = out.confirm === 'confirmed' ? 'confirmed' : out.confirm === 'not confirmed' ? 'unconfirmed'
+      await this._set('cmdLog', list);                           // save the records
+      this.log('Toyota command record:', JSON.stringify(out));   // full record in the app log
+      const kind = out.confirm === 'confirmed' ? 'confirmed' : out.confirm === 'not confirmed' ? 'unconfirmed'  // record kind for the "Last command" text: confirmed / unconfirmed
+        // else by Toyota's answer: accepted / no answer / not sent / error / refused
         : out.answer === 'accepted' ? 'accepted' : out.answer === 'no answer' ? 'noanswer' : out.answer === 'not sent' ? 'notsent'
         : out.answer === 'error' ? 'error' : 'refused';            // review 1 Dec #2: 429 / login = "failed", not "refused"
       const s = kind === 'confirmed' ? out.seconds.sentToConfirmed : kind === 'unconfirmed' ? sec(rec.sentMs, endMs) : out.seconds.sentToAnswer; // seconds shown (review #3: not confirmed = since sent)
       const text = this._t('rec.' + kind, { cmd: out.name, s: s === null ? '?' : Math.round(s), src: this._t('rec.src.' + out.source), time: this._hhmm(rec.pressedMs) });
+      // show it as "Last command" (devices without it skip)
       if (this.hasCapability('toyota_last_command')) await this.setCapabilityValue('toyota_last_command', text).catch((e) => this.error('Last command', e.message));
-    } catch (e) {
-      this.error('Toyota command record not saved:', e.message);
+    } catch (e) {                                                // record not saved
+      this.error('Toyota command record not saved:', e.message); // app log: reason
     }
   }
 
@@ -1046,17 +1061,18 @@ class ToyotaCarDevice extends Homey.Device {
   // password, so one wrong password is not sent once per car. Never throws.
   // ------------------------------------------------------------------------
   _blockSameLogin() {
-    try {
+    try {                                                        // never throws
       const u = String(this.getSetting('username') || '').trim(); // refused e-mail
       const p = String(this.getSetting('password') || '');        // refused password
       for (const d of this.driver.getDevices()) {
-        if (d === this || typeof d._loginKey !== 'function') continue;
+        if (d === this || typeof d._loginKey !== 'function') continue;  // skip this device and non-car devices
+        // another login: skip
         if (String(d.getSetting('username') || '').trim() !== u || String(d.getSetting('password') || '') !== p) continue;
         d.setStoreValue('block', d._loginKey()).catch(() => {}); // its own fingerprint of the same login
         d.setWarning(d._t('warn.login')).catch(() => {});
       }
-    } catch (e) {
-      this.error('Toyota: other cars not blocked:', e.message);
+    } catch (e) {                                                // blocking failed
+      this.error('Toyota: other cars not blocked:', e.message);  // app log: reason
     }
   }
 
@@ -1068,6 +1084,7 @@ class ToyotaCarDevice extends Homey.Device {
     const old = (k, d) => (p[k] === undefined ? d : p[k]);       // previous value of field k, else d
     const keep = (v, o) => (v !== null && v !== undefined && Number.isFinite(Number(v)) ? Number(v) : o); // new number or old
     const out = {
+      // new odometer when above 0 and not more than 1 km backwards
       odometerKm: (Number(r.odometerKm) > 0 && !(Number.isFinite(p.odometerKm) && Number(r.odometerKm) < p.odometerKm - 1))
         ? Number(r.odometerKm) : old('odometerKm', null),        // km; 0 / backwards = ignored
       kmToday: old('kmToday', null),                             // km since the first read today
@@ -1080,7 +1097,7 @@ class ToyotaCarDevice extends Homey.Device {
       locked: old('locked', null),                               // v1.1: yes / no / null = car sends no lock state
       openText: old('openText', null),                           // v1.1: open doors / windows, "all closed", null = unknown
     };
-    try {
+    try {                                                        // never throws (extra fields only)
       // km today - first odometer of the local day is kept in store "day" { day, odo }
       if (out.odometerKm !== null) {
         const today = this._day(Date.now());                     // local date now
@@ -1107,20 +1124,20 @@ class ToyotaCarDevice extends Homey.Device {
       }
       // pre-heat
       if (r.climate) {
-        out.preheatRunning = !!r.climate.running;
-        out.cabinC = keep(r.climate.cabinC, out.cabinC);
-        out.preheatTargetC = keep(r.climate.targetC, out.preheatTargetC);
+        out.preheatRunning = !!r.climate.running;                // pre-heat running yes / no
+        out.cabinC = keep(r.climate.cabinC, out.cabinC);         // cabin °C or the old one
+        out.preheatTargetC = keep(r.climate.targetC, out.preheatTargetC);  // target °C or the old one
         out.heaters = r.climate.running ? (r.climate.heaters || []).join(', ') : ''; // off = no heaters
       }
       // v1.1: doors / windows (car's last status report)
       if (r.doors) {
-        if (r.doors.locked === true || r.doors.locked === false) out.locked = r.doors.locked;
+        if (r.doors.locked === true || r.doors.locked === false) out.locked = r.doors.locked;  // take the lock state only when the car sent one
         out.openText = (r.doors.open || []).length ? r.doors.open.join(', ') : this._t('read.closed'); // names or "all closed"
       }
-    } catch (e) {
-      this.error('Toyota extra fields not computed (battery % still OK):', e.message);
+    } catch (e) {                                                // extra fields failed
+      this.error('Toyota extra fields not computed (battery % still OK):', e.message);  // app log: reason
     }
-    return out;
+    return out;                                                  // the computed fields
   }
 
   // _t - v1.4: one of the app's own texts in the language of setting "language" (auto = Homey's language when the app
@@ -1130,7 +1147,7 @@ class ToyotaCarDevice extends Homey.Device {
     if (!LOCALES[lang]) {                                      // auto (or an unknown value)
       let hl = 'en';                                           // Homey's language
       try { hl = String(this.homey.i18n.getLanguage() || 'en'); } catch (e) { hl = 'en'; }
-      lang = LOCALES[hl] ? hl : 'en';
+      lang = LOCALES[hl] ? hl : 'en';                            // Homey's language when the app has it, else English
     }
     const pick = (o) => key.split('.').reduce((x, k) => (x && typeof x === 'object' ? x[k] : undefined), o); // nested key
     let s = pick(LOCALES[lang]);                               // text in the chosen language
@@ -1147,9 +1164,9 @@ class ToyotaCarDevice extends Homey.Device {
     if (!s || s === 'none') return null;
     if (/not (plugged|connected)|unplug|disconnect|plugged.?out/.test(s)) return 'plugged_out'; // review 1 Dec #1: before "plug|connect"
     if (this._isCharging(s)) return 'plugged_in_charging';
-    if (/wait|schedul|pause|standby|timer/.test(s)) return 'plugged_in_paused';
-    if (/complete|finish|full|plug|connect/.test(s)) return 'plugged_in';
-    return null;
+    if (/wait|schedul|pause|standby|timer/.test(s)) return 'plugged_in_paused';  // waiting / scheduled / paused
+    if (/complete|finish|full|plug|connect/.test(s)) return 'plugged_in';  // plugged in, not charging
+    return null;                                                 // unknown word: not known
   }
 
   // _lowAlarm - v1.4: low-battery alarm for a battery % (null = % unknown, e.g. a hybrid); on below the limit, off only
@@ -1160,7 +1177,7 @@ class ToyotaCarDevice extends Homey.Device {
     const raw = Number.isFinite(limitArg) ? limitArg : Number(this.getSetting('low_battery_pct')); // setting
     const limit = Number.isFinite(raw) ? Math.min(LOW_BATT.max, Math.max(LOW_BATT.min, raw)) : LOW_BATT.dflt; // in range
     if (limit <= 0) return false;
-    if (v < limit) return true;
+    if (v < limit) return true;                                  // below the limit: on
     if (Number.isFinite(limitArg)) return false;                 // review 1 Dec #5: a new setting = no hysteresis
     return this.getCapabilityValue('alarm_battery') === true && v < limit + LOW_BATT.hystPct; // stays on just above
   }
@@ -1176,7 +1193,7 @@ class ToyotaCarDevice extends Homey.Device {
     const st = g && g.chargingStatus ? String(g.chargingStatus) : ''; // e.g. "none"
     const m = g && Number.isFinite(Number(g.remainingMin)) ? Math.round(Number(g.remainingMin)) : 0; // minutes to full
     if (!st) return '';
-    if (m <= 0 || /^none$/i.test(st)) return st;
+    if (m <= 0 || /^none$/i.test(st)) return st;                 // no minutes or "none": the word alone
     const h = Math.floor(m / 60);                                // whole hours
     return st + ' – ' + (h ? h + ' h ' : '') + (m % 60) + ' min to full';
   }
@@ -1207,8 +1224,8 @@ class ToyotaCarDevice extends Homey.Device {
       toyota_car_reported: this._when(g.carAt),                  // "29 Nov 21:40"
       toyota_read_status: String(g.readStatus || ''),            // "✓ HH:MM"
     };
-    for (const cap of Object.keys(vals)) {
-      if (!this.hasCapability(cap)) continue;
+    for (const cap of Object.keys(vals)) {                       // each capability
+      if (!this.hasCapability(cap)) continue;                    // device without this capability: skip
       if (vals[cap] === this.getCapabilityValue(cap)) continue;  // nothing new (review 1 Dec #3: same value = no write, E3)
       await this.setCapabilityValue(cap, vals[cap]).catch((e) => this.error('capability', cap, e.message));
     }
@@ -1216,7 +1233,7 @@ class ToyotaCarDevice extends Homey.Device {
 
   // _fire - trigger "Car data was read" (unknown = 0 / false / ''); never throws
   _fire(g, ok) {
-    try {
+    try {                                                        // never throws
       const n = (v, d) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? 0 : Math.round(Number(v) * 10 ** d) / 10 ** d); // number token, d decimals
       const tokens = {
         battery: n(g.batteryPct, 0),                             // %
@@ -1239,11 +1256,12 @@ class ToyotaCarDevice extends Homey.Device {
         lock_known: g.locked === true || g.locked === false,     // v1.1: false = car sent no lock state (do not read as unlocked)
         open: String(g.openText || ''),                          // v1.1: open doors / windows, "all closed", '' = unknown
       };
+      // fire "Car data was read" with these tokens
       if (this.driver.readTrigger) this.driver.readTrigger.trigger(this, tokens).catch((e) => this.error('Toyota trigger failed:', e.message));
-    } catch (e) {
-      this.error('Toyota trigger not fired:', e.message);
+    } catch (e) {                                                // trigger not fired
+      this.error('Toyota trigger not fired:', e.message);        // app log: reason
     }
   }
 }
 
-module.exports = ToyotaCarDevice;
+module.exports = ToyotaCarDevice;                                // export the device class
