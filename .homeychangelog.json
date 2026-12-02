@@ -1,7 +1,7 @@
 {
   "1.4.3": {
-    "en": "App Store text updated to match the current features; the Flow card 'Charge now' is now called 'Charge the car now'; darker Toyota red.",
-    "et": "Poe tekst vastab nüüd rakenduse võimalustele; Flow kaart 'Charge now' on nüüd 'Charge the car now'; tumedam Toyota punane."
+    "en": "App Store text updated to match the current features; the Flow card 'Charge now' is now called 'Charge the car now'; darker Toyota red; new store photo without the showroom sign.",
+    "et": "Poe tekst vastab nüüd rakenduse võimalustele; Flow kaart 'Charge now' on nüüd 'Charge the car now'; tumedam Toyota punane; uus poe pilt ilma salongi sildita."
   },
   "1.4.2": {
     "en": "Hazard lights: the 'off' button and Flow choice are gone - Toyota does not accept 'hazard lights off', the car switches them off by itself after about a minute. Lock / unlock confirmation comes sooner (first check after 4 seconds).",

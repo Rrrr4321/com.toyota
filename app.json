@@ -654,7 +654,7 @@
               {
                 "id": "hazard_on",
                 "label": {
-                  "en": "Hazard lights on (the car turns them off itself)"
+                  "en": "Hazard lights on - the car switches them off itself"
                 }
               },
               {
@@ -1459,8 +1459,8 @@
     "toyota_btn_hazard_on": {
       "type": "boolean",
       "title": {
-        "en": "Hazard lights on (the car turns them off itself)",
-        "et": "Ohutuled sisse (auto lülitab ise välja)"
+        "en": "Hazard lights on - the car switches them off itself",
+        "et": "Ohutuled sisse - auto lülitab need ise välja"
       },
       "getable": false,
       "setable": true,
