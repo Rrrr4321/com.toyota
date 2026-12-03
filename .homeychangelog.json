@@ -1,4 +1,7 @@
 {
+  "1.4.5": {
+    "en": "Hybrid and petrol cars: fuel level (%), range on fuel (km) and the number of warning lights, with Insights, and a Flow card 'The fuel level dropped below'. They appear after the first read that reports a fuel level; electric cars are unchanged."
+  },
   "1.4.4": {
     "en": "Release notes are now in English only."
   },

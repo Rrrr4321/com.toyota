@@ -1,7 +1,7 @@
 {
   "_comment": "This file is generated. Please edit .homeycompose/app.json instead.",
   "id": "com.toyota",
-  "version": "1.4.4",
+  "version": "1.4.5",
   "compatibility": ">=12.4.5",
   "sdk": 3,
   "runtime": "nodejs",
@@ -485,6 +485,126 @@
             "type": "device",
             "name": "device",
             "filter": "driver_id=car"
+          }
+        ]
+      },
+      {
+        "id": "toyota_fuel_changed",
+        "title": {
+          "en": "The fuel level changed"
+        },
+        "hint": {
+          "en": "Cars with a fuel tank (hybrid / petrol). From the car's last report, at every read."
+        },
+        "tokens": [
+          {
+            "name": "toyota_fuel",
+            "type": "number",
+            "title": {
+              "en": "Fuel %"
+            },
+            "example": 45
+          }
+        ],
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=car&capabilities=toyota_fuel"
+          }
+        ]
+      },
+      {
+        "id": "fuel_below",
+        "title": {
+          "en": "The fuel level dropped below"
+        },
+        "titleFormatted": {
+          "en": "The fuel level dropped below [[level]] %"
+        },
+        "hint": {
+          "en": "Runs once when the fuel level goes from at or above this level to below it. Cars with a fuel tank (hybrid / petrol)."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=car&capabilities=toyota_fuel"
+          },
+          {
+            "name": "level",
+            "type": "number",
+            "min": 1,
+            "max": 100,
+            "step": 1,
+            "placeholder": {
+              "en": "20"
+            },
+            "title": {
+              "en": "Level"
+            }
+          }
+        ],
+        "tokens": [
+          {
+            "name": "fuel",
+            "type": "number",
+            "title": {
+              "en": "Fuel %"
+            },
+            "example": 18
+          }
+        ]
+      },
+      {
+        "id": "toyota_fuel_range_changed",
+        "title": {
+          "en": "The range on fuel changed"
+        },
+        "hint": {
+          "en": "Cars with a fuel tank (hybrid / petrol). From the car's last report, at every read."
+        },
+        "tokens": [
+          {
+            "name": "toyota_fuel_range",
+            "type": "number",
+            "title": {
+              "en": "Range on fuel km"
+            },
+            "example": 380
+          }
+        ],
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=car&capabilities=toyota_fuel_range"
+          }
+        ]
+      },
+      {
+        "id": "toyota_warnings_changed",
+        "title": {
+          "en": "The number of warning lights changed"
+        },
+        "hint": {
+          "en": "How many warning lights the car reports (0 = none). Cars with a fuel tank (hybrid / petrol)."
+        },
+        "tokens": [
+          {
+            "name": "toyota_warnings",
+            "type": "number",
+            "title": {
+              "en": "Warning lights"
+            },
+            "example": 1
+          }
+        ],
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=car&capabilities=toyota_warnings"
           }
         ]
       }
@@ -1604,6 +1724,38 @@
       },
       "icon": "/assets/capabilities/charging.svg"
     },
+    "toyota_fuel": {
+      "type": "number",
+      "title": {
+        "en": "Fuel level"
+      },
+      "units": {
+        "en": "%"
+      },
+      "decimals": 0,
+      "min": 0,
+      "max": 100,
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "insights": true,
+      "icon": "/assets/capabilities/fuel.svg"
+    },
+    "toyota_fuel_range": {
+      "type": "number",
+      "title": {
+        "en": "Range on fuel"
+      },
+      "units": {
+        "en": "km"
+      },
+      "decimals": 0,
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "insights": true,
+      "icon": "/assets/capabilities/fuel_range.svg"
+    },
     "toyota_heaters": {
       "type": "string",
       "title": {
@@ -1752,6 +1904,19 @@
       "setable": false,
       "uiComponent": "sensor",
       "icon": "/assets/capabilities/read_status.svg"
+    },
+    "toyota_warnings": {
+      "type": "number",
+      "title": {
+        "en": "Warning lights"
+      },
+      "decimals": 0,
+      "min": 0,
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "insights": true,
+      "icon": "/assets/capabilities/warnings.svg"
     }
   }
 }

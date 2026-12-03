@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - drivers/car/driver.js - pairing + flow cards - v1.4.3 - 2026-12-02 16:30
+// Toyota (com.toyota) - drivers/car/driver.js - pairing + flow cards - v1.4.5 - 2026-12-03 18:30
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: the "Car" devices of this app (one device per car on a MyToyota Europe account).
@@ -10,6 +10,8 @@
 //   device triggers "Car data was read" and "Reading the car failed" (fired by device.js).
 // - v1.3: actions "Lock the car", "Unlock the car", "Send a command to the car" (list), "Charge now", "Set the car's
 //   next charge" (device.carCommand - wakes the car, guarded there); trigger "A car command finished".
+// - v1.4.5: trigger "The fuel level dropped below" (argument level %, only for cars with a fuel level), fired by
+//   device.js with state { prev, now }; it runs when prev >= level > now.
 // ------------------------------------------------------------------------
 // Arguments:
 // - pair session handlers: 'login' ({ username, password }) -> true / Error; 'list_devices' -> device list
@@ -26,6 +28,7 @@
 // - v1.3.0 (30 Nov 2026 13:30, job "Toyota car commands", Rene: all possible write functions): + car command cards
 //   and trigger command_done (cmdTrigger).
 // - v1.4.3 (2 Dec 2026 16:30, Rene via POC: App Store review): comments added to every bare line, no code change.
+// - v1.4.5 (3 Dec 2026 18:30, Rene via POC: hybrid tester's wish list): + fuelBelowTrigger (fuel_below) run listener.
 // ------------------------------------------------------------------------
 // User Config:
 // (none)
@@ -42,6 +45,11 @@ class ToyotaCarDriver extends Homey.Driver {                    // the car drive
     this.readTrigger = this.homey.flow.getDeviceTriggerCard('car_read');       // every read
     this.failTrigger = this.homey.flow.getDeviceTriggerCard('read_failed');    // failed read
     this.cmdTrigger = this.homey.flow.getDeviceTriggerCard('command_done');    // v1.3: every car command
+    this.fuelBelowTrigger = this.homey.flow.getDeviceTriggerCard('fuel_below'); // v1.4.5: fuel level dropped below a limit
+    this.fuelBelowTrigger.registerRunListener(async (args, state) => {          // runs for each Flow with this card
+      const level = Number(args.level);                                         // the Flow's limit (%)
+      return Number.isFinite(level) && state.prev >= level && state.now < level; // crossed downwards this read
+    });
     this.homey.flow.getConditionCard('is_at_home')                // condition: car within the home radius
       .registerRunListener(async ({ device }) => device.getCapabilityValue('toyota_at_home') === true); // true only when known at home
     this.homey.flow.getConditionCard('is_charging')               // condition: car reports charging

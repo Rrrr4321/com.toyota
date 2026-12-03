@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - drivers/car/device.js - one car, read + car commands - v1.4.3 - 2026-12-02 16:30
+// Toyota (com.toyota) - drivers/car/device.js - one car, read + car commands - v1.4.5 - 2026-12-03 18:30
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: one Toyota (by VIN) through the MyToyota Europe cloud (lib/toyota.js, read only, never wakes the car).
@@ -50,6 +50,10 @@
 //   lights off by itself after about a minute. The off button is removed, the Flow value is refused without sending,
 //   hazard lights get no automatic off. Confirmation reads start earlier: at +4 s and +7 s after sending, then every
 //   "cmd_poll_s" seconds (cached reads, never wake the car).
+// - v1.4.5 cars with a fuel tank (hybrid / petrol): "Fuel level" (%), "Range on fuel" (km) and "Warning lights"
+//   (how many the car reports), from the same full read (no extra call; every "Read every" minutes). The three
+//   capabilities are added the first time the car reports a fuel level, so electric cars stay as they are.
+//   Trigger "The fuel level dropped below" fires once when the level goes from at or above a Flow's limit to below it.
 // ------------------------------------------------------------------------
 // Arguments:
 // - Device settings: username (e-mail), password, interval (min), lock_interval (min, v1.1.1), home_radius (m),
@@ -61,7 +65,8 @@
 //   salt, block, deniedUntil, fails, triedAt, last, good, day; v1.1.1: quickAt, slowUntil, slowWarned, noDoors;
 //   v1.2: phDay { day, starts }, phStopDay { day, stops }, phStartAt, phStopAt (pre-heat guards);
 //   v1.3: cmdDay { day, n }, cmdAt, secDay { day, n }, secAt (command + pre-heat stop guards), autoOff { offKey: atMs },
-//   offWarn (lights-off warning shown), offWarnAt (v1.3.2: when it was set); v1.4: cmdLog (command record, newest last). phStopAt / phStopDay are no longer used (pre-heat stop counts in secAt / secDay).
+//   offWarn (lights-off warning shown), offWarnAt (v1.3.2: when it was set); v1.4: cmdLog (command record, newest last);
+//   v1.4.5: fuelCar (true once the car reported a fuel level). phStopAt / phStopDay are no longer used (pre-heat stop counts in secAt / secDay).
 // - manualRead() - flow action "Read the car now": clears a login block / 12 h wait, reads once, returns the result.
 // - preheatCommand(cmd, { tempC, minutes }) - v1.2 flow actions: cmd 'start' / 'stop'; throws Error(reason) when refused.
 // - carCommand(key, opts) - v1.3 flow actions: key = a COMMANDS key; opts.reservation for charge_timer;
@@ -109,6 +114,11 @@
 //   so Estonian is chosen by hand. Kept: alarm on BELOW the setting (as its label says); a language change shows in
 //   texts from the next read on. Second review (record): 429 / login problem shown as "failed" (rec.error), the
 //   not-confirmed seconds count from sending, records saved one at a time per car (no lost record).
+// - v1.4.5 (3 Dec 2026 18:30, Rene via POC: hybrid tester's app had fuel + warnings, ours not): FUEL_CAPS added on
+//   the first read with a fuel level (_fuelCaps, store fuelCar); _carStats keeps fuelPct / fuelRangeKm / warnCount
+//   (unknown = last known); _show sets them; read() fires fuel_below with the previous and new level (_fuelBelow).
+//   Second-agent review same day: no important findings; plug-in hybrid range on fuel taken from the electric status
+//   (lib), + card "The range on fuel changed". Kept: no re-arm margin on "dropped below" (fuel only rises at a refill).
 // - v1.4.3 (2 Dec 2026 16:30, Rene via POC: App Store review): comments added to every bare line, no code change.
 // - v1.4.2 (1 Dec 2026 16:40, Vahur's button test 16:14 via POC): hazard_off refused by Toyota (HTTP 400
 //   CTP-REMOTE-40006, same for bZ4X users of the HA Toyota integration, pytoyoda/ha_toyota issue 471); the car turned
@@ -226,6 +236,9 @@ const BTN = { waitMs: 8000, tempDflt: 21, busyS: 6 };          // busyS: a press
 // NEW_CAPS - target: capabilities added after 1.0 - added to older devices at start (v1.1)
 const NEW_CAPS = ['toyota_locked', 'toyota_open', 'ev_charging_state', 'alarm_battery', 'toyota_last_command'] // v1.4: + Homey EV state, low battery, last command
   .concat(BUTTONS.map((k) => 'toyota_btn_' + k));                // v1.4.1: device-page buttons
+// FUEL_CAPS - target: capabilities of a car with a fuel tank (v1.4.5) -> the read field that must be present before
+// the capability is added (toyota_fuel: fuel level; the other two: their own value AND a fuel level seen once)
+const FUEL_CAPS = { toyota_fuel: 'fuelPct', toyota_fuel_range: 'fuelRangeKm', toyota_warnings: 'warnCount' };
 // LOW_BATT - target: capability alarm_battery (setting low_battery_pct; 0 = never on); hystPct = off again only this far above
 const LOW_BATT = { dflt: 10, min: 0, max: 50, hystPct: 2 };
 // LOCALES - target: the app's own texts per language (setting language: auto / en / et); en = fallback for a missing text
@@ -433,6 +446,8 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
         out.readStatus = '✓ ' + this._hhmm(Date.now());          // capability "Last read" (same style as the private courier app)
         out.extraErrors = r.extraErrors || [];                   // diagnosis (paths + codes only)
         if (r.doorsSupported === true || r.doorsSupported === false) await this._set('noDoors', !r.doorsSupported); // v1.1.1
+        const prevGood = this._get('good', null);                // v1.4.5: last good read before this one
+        const prevFuel = prevGood && Number.isFinite(prevGood.fuelPct) ? prevGood.fuelPct : null; // v1.4.5: fuel % before (null = unknown)
         await this._set('quickAt', Date.now());                  // v1.1.1: this read also read the doors
         await this._set('good', out);
         await this._set('fails', 0);                             // failures in a row back to 0
@@ -446,8 +461,10 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
         const warnAge = Date.now() - Number(this._get('offWarnAt', 0) || 0); // ms since the lights-off warning was set
         if (this._get('offWarn', false) && warnAge >= AUTO_OFF.warnKeepMs) await this._set('offWarn', false);
         if (!this._get('offWarn', false)) this.unsetWarning().catch(() => {}); // v1.3: no lights-off warning = clear
+        await this._fuelCaps(r);                                 // v1.4.5: add the fuel capabilities when the car reports fuel
         await this._show(out);                                   // capabilities
         this._fire(out, true);                                   // trigger "Car data was read"
+        this._fuelBelow(prevFuel, Number.isFinite(r.fuelPct) ? r.fuelPct : null); // v1.4.5: "The fuel level dropped below"
       } finally {
         await this._set('tokens', client.tokens());              // keep (refreshed) tokens even after a data error
         await this._set('tokensKey', key);
@@ -1096,6 +1113,9 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
       heaters: old('heaters', ''),                               // text
       locked: old('locked', null),                               // v1.1: yes / no / null = car sends no lock state
       openText: old('openText', null),                           // v1.1: open doors / windows, "all closed", null = unknown
+      fuelPct: keep(r.fuelPct, old('fuelPct', null)),            // v1.4.5: fuel %, unknown = last known
+      fuelRangeKm: keep(r.fuelRangeKm, old('fuelRangeKm', null)), // v1.4.5: range on fuel km, unknown = last known
+      warnCount: keep(r.warnCount, old('warnCount', null)),      // v1.4.5: warning lights on, unknown = last known
     };
     try {                                                        // never throws (extra fields only)
       // km today - first odometer of the local day is kept in store "day" { day, odo }
@@ -1199,6 +1219,40 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
   }
 
   // ------------------------------------------------------------------------
+  // _fuelCaps - v1.4.5: add FUEL_CAPS to a car that reports a fuel level (once; never removed when a read misses the
+  // value - the last known value stays). An electric car never reports one, so its device stays as it is. Never throws.
+  // ------------------------------------------------------------------------
+  async _fuelCaps(r) {
+    try {                                                        // never throws (a failed add only logs)
+      if (!this._get('fuelCar', false)) {                        // no fuel level seen before
+        if (!r || !Number.isFinite(r.fuelPct)) return;           // still none: nothing to add
+        await this._set('fuelCar', true);                        // remember: this car has a fuel tank
+      }
+      for (const cap of Object.keys(FUEL_CAPS)) {                // each fuel capability
+        if (this.hasCapability(cap)) continue;                   // already there
+        if (!r || !Number.isFinite(r[FUEL_CAPS[cap]])) continue; // the car did not send this value (yet)
+        await this.addCapability(cap).catch((e) => this.error('addCapability', cap, e.message));
+      }
+    } catch (e) {                                                // adding failed
+      this.error('Toyota fuel capabilities not added:', e.message); // log only; the next read tries again
+    }
+  }
+
+  // ------------------------------------------------------------------------
+  // _fuelBelow - v1.4.5: trigger "The fuel level dropped below"; the card's run listener (driver.js) passes only the
+  // Flows whose limit lies between the previous level (at or above) and the new one (below). Never throws.
+  // ------------------------------------------------------------------------
+  _fuelBelow(prev, now) {
+    try {                                                        // never throws
+      if (prev === null || now === null || !(now < prev)) return; // only a known drop
+      // fire with the new level as token; state = both levels for the run listener
+      if (this.driver.fuelBelowTrigger) this.driver.fuelBelowTrigger.trigger(this, { fuel: Math.round(now) }, { prev, now }).catch((e) => this.error('fuel trigger', e.message));
+    } catch (e) {                                                // trigger not fired
+      this.error('Toyota fuel trigger not fired:', e.message);   // app log: reason
+    }
+  }
+
+  // ------------------------------------------------------------------------
   // _show - set the capabilities from one good read (unknown = empty); never throws
   // ------------------------------------------------------------------------
   async _show(g) {
@@ -1221,6 +1275,9 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
       toyota_heaters: g.preheatRunning ? (g.heaters || this._t('read.none')) : null, // text while pre-heat runs
       toyota_locked: b(g.locked),                                // v1.1: yes / no
       toyota_open: g.openText ? String(g.openText) : null,       // v1.1: open doors / windows
+      toyota_fuel: n(g.fuelPct, 0),                              // v1.4.5: fuel % (only on a car with a fuel tank)
+      toyota_fuel_range: n(g.fuelRangeKm, 0),                    // v1.4.5: km on fuel
+      toyota_warnings: n(g.warnCount, 0),                        // v1.4.5: warning lights on
       toyota_car_reported: this._when(g.carAt),                  // "29 Nov 21:40"
       toyota_read_status: String(g.readStatus || ''),            // "✓ HH:MM"
     };
