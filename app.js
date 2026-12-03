@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - app.js - app entry + command record API - v1.4.3 - 2026-12-02 16:30
+// Toyota (com.toyota) - app.js - app entry + command record API - v1.4.6 - 2026-12-03 19:00
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: this app. Every car is a device (drivers/car) that reads itself.
@@ -13,7 +13,7 @@
 // - v1.4.0 (1 Dec 2026 10:30, Rene via POC: automated user test, command timing record readable over the API):
 //   + getCommands for api.js.
 // - v1.4.3 (2 Dec 2026 16:30, Rene via POC: App Store review): comments added to every bare line, no code change.
-// - next release (3 Dec 2026 19:00, DESK - version set by the release owner, Rene via POC after a forum tip): Homey's memory / CPU warning events
+// - v1.4.6 (3 Dec 2026 19:00, DESK, numbered by the release owner; ships with the next store release, Rene via POC after a forum tip): Homey's memory / CPU warning events
 //   (this.homey 'memwarn' / 'cpuwarn', sent before Homey stops the app) -> one app log line with the warning count / limit
 //   and this app's own memory (RSS + heap MB), so a silent restart can be traced in the app log.
 // ------------------------------------------------------------------------
@@ -28,7 +28,7 @@ class ToyotaApp extends Homey.App {                              // the app itse
   // onInit - log the start (cars are devices)
   async onInit() {
     this.log('Toyota app started - cars are devices');            // app log line at start
-    // memwarn (3 Dec) Homey memory / CPU warning (SDK events, data { count, limit }): one app log line with this app's memory
+    // v1.4.6 memwarn (3 Dec) Homey memory / CPU warning (SDK events, data { count, limit }): one app log line with this app's memory
     const warnLine = (kind) => (d) => {                          // warnLine - listener for one warning kind
       try {
         const u = process.memoryUsage();                         // this app's process memory now
