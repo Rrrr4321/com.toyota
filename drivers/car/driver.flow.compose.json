@@ -323,6 +323,104 @@
           "example": "driver window"
         }
       ]
+    },
+    {
+      "id": "toyota_fuel_changed",
+      "$filter": "capabilities=toyota_fuel",
+      "title": {
+        "en": "The fuel level changed"
+      },
+      "hint": {
+        "en": "Cars with a fuel tank (hybrid / petrol). From the car's last report, at every read."
+      },
+      "tokens": [
+        {
+          "name": "toyota_fuel",
+          "type": "number",
+          "title": {
+            "en": "Fuel %"
+          },
+          "example": 45
+        }
+      ]
+    },
+    {
+      "id": "fuel_below",
+      "$filter": "capabilities=toyota_fuel",
+      "title": {
+        "en": "The fuel level dropped below"
+      },
+      "titleFormatted": {
+        "en": "The fuel level dropped below [[level]] %"
+      },
+      "hint": {
+        "en": "Runs once when the fuel level goes from at or above this level to below it. Cars with a fuel tank (hybrid / petrol)."
+      },
+      "args": [
+        {
+          "name": "level",
+          "type": "number",
+          "min": 1,
+          "max": 100,
+          "step": 1,
+          "placeholder": {
+            "en": "20"
+          },
+          "title": {
+            "en": "Level"
+          }
+        }
+      ],
+      "tokens": [
+        {
+          "name": "fuel",
+          "type": "number",
+          "title": {
+            "en": "Fuel %"
+          },
+          "example": 18
+        }
+      ]
+    },
+    {
+      "id": "toyota_fuel_range_changed",
+      "$filter": "capabilities=toyota_fuel_range",
+      "title": {
+        "en": "The range on fuel changed"
+      },
+      "hint": {
+        "en": "Cars with a fuel tank (hybrid / petrol). From the car's last report, at every read."
+      },
+      "tokens": [
+        {
+          "name": "toyota_fuel_range",
+          "type": "number",
+          "title": {
+            "en": "Range on fuel km"
+          },
+          "example": 380
+        }
+      ]
+    },
+    {
+      "id": "toyota_warnings_changed",
+      "$filter": "capabilities=toyota_warnings",
+      "title": {
+        "en": "The number of warning lights changed"
+      },
+      "hint": {
+        "en": "How many warning lights the car reports (0 = none). Cars with a fuel tank (hybrid / petrol)."
+      },
+      "tokens": [
+        {
+          "name": "toyota_warnings",
+          "type": "number",
+          "title": {
+            "en": "Warning lights"
+          },
+          "example": 1
+        }
+      ]
     }
   ],
   "conditions": [

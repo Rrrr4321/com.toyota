@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - test/desk-test.js - desk test with a fake Homey + fake Toyota cloud - v1.4.2 - 2026-12-01 16:40
+// Toyota (com.toyota) - test/desk-test.js - desk test with a fake Homey + fake Toyota cloud - v1.4.5 - 2026-12-03 18:30
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: drivers/car (driver.js + device.js) + lib/toyota.js on the desk (no network, no Homey).
@@ -26,6 +26,9 @@
 //   pre-heat, last 50 kept, no login data, app API GET /commands, no tile buttons exist).
 // - v1.4.2 (1 Dec 2026 16:40): auto-off tests use the headlights (hazard lights have no off any more); section 22
 //   hazard-off refused without sending, no hazard auto-off, old hazard-off button removed, early confirmation reads.
+// - v1.4.5 (3 Dec 2026 18:30, Rene via POC): fake telemetry fuel level / distance to empty and status warning count
+//   (cloud.fuel / fuelKm / warn), fake addCapability (fuel capabilities absent until added), fake trigger run
+//   listeners; section 23 fuel + warning lights (hybrid gets them, electric car unchanged, drop trigger, last known kept).
 // - v1.4.1 (1 Dec 2026 10:30): section 21 device-page buttons (each -> its command, record source button, gate off =
 //   refusal thrown, tile has no quick action, a long confirmation does not hold the press).
 // ------------------------------------------------------------------------
@@ -61,7 +64,8 @@ const cloud = { pass: 'pw1', odo: 1000, lat: HOME.lat, lon: HOME.lon, dataStatus
   status: { doors: { driver: { lockStatus: { status: 'locked' }, openStatus: { status: 'close' } }, passenger: { lockStatus: { status: 'locked' } }, hood: { openStatus: { status: 'close' } } },
     windows: { driver: { status: 'close' } }, lastUpdateTimestamp: '2026-11-28T20:00:00Z' }, noStatusCar: false, statusHttp: 200, // v1.1 fake vehicle status (+ v1.1.1 HTTP code)
   phCode: '000000', phBodies: [], rt: 0, usedRefresh: [], refreshFail: false, phMode: 'ok', phSettings: { duration: 10, temperature: { value: 22, unit: 'C' }, seatOptions: { driverSeat: 'high' }, heatingOptions: { frontDefroster: 'on' } },
-  rcBodies: [], rcMode: 'ok', rcFlip: true, elAt: '2026-11-28T20:00:00Z', hybrid2: false }; // v1.2 + v1.3 commands
+  rcBodies: [], rcMode: 'ok', rcFlip: true, elAt: '2026-11-28T20:00:00Z', hybrid2: false, // v1.2 + v1.3 commands
+  fuel: null, fuelKm: null, warn: null }; // v1.4.5: VIN2 fuel % / any car's distanceToEmpty km / VIN2 warning count (null = not sent)
 // jwt - an id_token with a uuid claim
 function jwt() { return 'x.' + Buffer.from(JSON.stringify({ uuid: 'U1' })).toString('base64') + '.y'; }
 // request - same shape as lib httpsRequest
@@ -108,11 +112,14 @@ async function request(o) {
     return { status: 200, headers: {}, text: JSON.stringify({ payload: { batteryLevel: o.headers.vin === 'VIN2' ? 40 : 64,
       evRange: { value: 280, unit: 'km' }, chargingStatus: cloud.charging, remainingChargeTime: 80, lastUpdateTimestamp: cloud.elAt } }) };
   }
-  if (u.pathname === '/v3/telemetry') return { status: 200, headers: {}, text: JSON.stringify({ payload: { odometer: { value: cloud.odo, unit: 'km' }, timestamp: '2026-11-28T20:00:00Z' } }) };
+  if (u.pathname === '/v3/telemetry') return { status: 200, headers: {}, text: JSON.stringify({ payload: { odometer: { value: cloud.odo, unit: 'km' }, timestamp: '2026-11-28T20:00:00Z',
+    ...(o.headers.vin === 'VIN2' && cloud.fuel !== null ? { fuelLevel: cloud.fuel } : {}),           // v1.4.5: fuel % (hybrid only)
+    ...(cloud.fuelKm !== null ? { distanceToEmpty: { value: cloud.fuelKm, unit: 'km' } } : {}) } }) }; // v1.4.5: an EV may send it too (= battery range)
   if (u.pathname === '/v1/location') return { status: 200, headers: {}, text: JSON.stringify({ payload: { vehicleLocation: { latitude: cloud.lat, longitude: cloud.lon, locationAcquisitionDatetime: '2026-11-28T20:00:00Z' } } }) };
   if (u.pathname === '/v1/vehicle/climate-status') return { status: 200, headers: {}, text: JSON.stringify({ payload: { status: cloud.climate,
     currentTemperature: { value: 12, unit: 'C' }, targetTemperature: { value: 21, unit: 'C' }, seatOptions: { driverSeat: 'HIGH' } } }) };
-  if (u.pathname === '/v1/vehicle/status') return { status: cloud.statusHttp, headers: {}, text: JSON.stringify({ payload: cloud.status }) }; // v1.1
+  if (u.pathname === '/v1/vehicle/status') return { status: cloud.statusHttp, headers: {}, text: JSON.stringify({ payload: { ...cloud.status, // v1.1
+    ...(cloud.warn !== null ? { overallWarningCounts: cloud.warn, overallStatus: cloud.warn ? 'warning' : 'ok' } : {}) } }) }; // v1.4.5: warning count (any car)
   throw new Error('unexpected path ' + u.pathname);
 }
 
@@ -128,13 +135,15 @@ function tr(key, vars) {
 }
 // makeHomey - fake homey object (timers off; the test calls maybeRead itself)
 function makeHomey() {
-  const fired = { car_read: [], read_failed: [], command_done: [] }; // trigger calls per card
+  const fired = { car_read: [], read_failed: [], command_done: [], fuel_below: [] }; // trigger calls per card (v1.4.5: + fuel_below)
+  const runs = {};                                                // v1.4.5: run listener per trigger card
   return {
-    fired,
+    fired, runs,
     __: tr,
     i18n: { getLanguage: () => FAKE.lang },                       // v1.4 Homey language (auto)
     flow: {
-      getDeviceTriggerCard: (id) => ({ trigger: async (dev, t) => { fired[id].push(t); } }),
+      getDeviceTriggerCard: (id) => ({ trigger: async (dev, t, st) => { fired[id].push(st ? { tokens: t, state: st } : t); }, // v1.4.5: state kept when given
+        registerRunListener(fn) { runs[id] = fn; return this; } }),
       getConditionCard: () => ({ registerRunListener: () => {} }),
       getActionCard: () => ({ registerRunListener: () => {} }),
     },
@@ -145,6 +154,7 @@ function makeHomey() {
   };
 }
 const ALL = [];                                             // every fake device (driver.getDevices)
+const FUEL_CAPS = ['toyota_fuel', 'toyota_fuel_range', 'toyota_warnings']; // v1.4.5: added by the device when the car reports fuel
 // makeDevice - a device as Homey would create it from a pairing result
 async function makeDevice(homey, driver, paired) {
   const d = new Device();
@@ -156,7 +166,8 @@ async function makeDevice(homey, driver, paired) {
     homey, driver, request,
     getSetting: (k) => settings[k], getData: () => paired.data,
     getStoreValue: (k) => store[k], setStoreValue: async (k, v) => { store[k] = v; }, unsetStoreValue: async (k) => { delete store[k]; },
-    removed: [], hasCapability(k) { return !this.removed.includes(k); }, removeCapability: async function (k) { this.removed.push(k); }, // v1.4.2 fake
+    removed: [], hasCapability(k) { return !this.removed.includes(k) && (!FUEL_CAPS.includes(k) || this.added.includes(k)); }, removeCapability: async function (k) { this.removed.push(k); }, // v1.4.2 fake
+    added: [], addCapability: async function (k) { this.added.push(k); },  // v1.4.5 fake: fuel capabilities only exist once added
     getCapabilityValue: (k) => (k in caps ? caps[k] : null),
     setCapabilityValue: async (k, v) => { caps[k] = v; },
     setWarning: async (t) => { warn.text = t; }, unsetWarning: async () => { warn.text = null; },
@@ -850,6 +861,42 @@ async function makeDevice(homey, driver, paired) {
   V.d.request = rd22; r17 = await cmd('lock'); V.d.request = request;
   check('22g not confirmed: early checks + poll step + last check, ends not confirmed', () => { assert.ok(r17.includes('did not report'), r17); assert.ok(reads22 >= 3 && reads22 <= 8, reads22); });
   cloud.rcFlip = true; V.d.cmdPollMs = 20; V.d.cmdEarlyMs = null; V.d.cmdConfirmMs = 400;
+
+  // 23 - v1.4.5 fuel level, range on fuel, warning lights (hybrid / petrol); electric car unchanged
+  cloud.fuelKm = 300; cloud.warn = 1; const c23 = cloud.calls.length;    // an EV sending distanceToEmpty + a warning count
+  A.store.triedAt = 0; await A.d.read('test');
+  check('23a electric car: no fuel capabilities added, even with distanceToEmpty + warning count', () => { assert.deepStrictEqual(A.d.added, []); assert.ok(!A.store.fuelCar);
+    FUEL_CAPS.forEach((k) => assert.strictEqual(A.d.getCapabilityValue(k), null, k)); });
+  check('23b no new data path (same reads)', () => cloud.calls.slice(c23).filter((c) => c.startsWith('GET /v')).forEach((c) => assert.ok(DATA_PATHS.includes(c.slice(4)), c)));
+  cloud.hybrid2 = true; cloud.fuel = 45; cloud.fuelKm = 380; cloud.warn = 0;
+  const HY = await makeDevice(homey, driver, { data: { id: 'VIN2' }, settings: { username: 'h@example.com', password: 'pw1', vin: 'VIN2' } });
+  const r23 = await HY.d.read('test'); const nFb = homey.fired.fuel_below.length;
+  check('23c hybrid: read OK, three capabilities added', () => { assert.strictEqual(r23.ok, true); assert.deepStrictEqual(HY.d.added.slice().sort(), FUEL_CAPS.slice().sort()); assert.strictEqual(HY.store.fuelCar, true); });
+  check('23d hybrid: fuel 45 %, 380 km on fuel, 0 warning lights', () => { assert.strictEqual(HY.caps.toyota_fuel, 45); assert.strictEqual(HY.caps.toyota_fuel_range, 380); assert.strictEqual(HY.caps.toyota_warnings, 0); });
+  check('23e first read: no "dropped below" (no earlier level)', () => assert.strictEqual(nFb, 0));
+  cloud.fuel = 18; cloud.fuelKm = 150; cloud.warn = 2; await HY.d.read('test');
+  const fb = homey.fired.fuel_below[homey.fired.fuel_below.length - 1] || {};
+  check('23f drop 45 -> 18: trigger fired once with token fuel 18 and both levels', () => { assert.strictEqual(homey.fired.fuel_below.length, 1);
+    assert.deepStrictEqual(fb.tokens, { fuel: 18 }); assert.deepStrictEqual(fb.state, { prev: 45, now: 18 }); });
+  const run = homey.runs.fuel_below;
+  const rl = [await run({ level: 20 }, fb.state), await run({ level: 10 }, fb.state), await run({ level: 50 }, fb.state), await run({ level: 'x' }, fb.state)];
+  check('23g run listener: limit 20 yes, 10 no, 50 no (was already below), not a number no', () => assert.deepStrictEqual(rl, [true, false, false, false]));
+  check('23h values updated: 18 %, 150 km, 2 warning lights', () => { assert.strictEqual(HY.caps.toyota_fuel, 18); assert.strictEqual(HY.caps.toyota_fuel_range, 150); assert.strictEqual(HY.caps.toyota_warnings, 2); });
+  const lib23 = createToyota({ username: 'u', password: 'pw1', vin: 'VIN2', request: async (o) => { const r = await request(o); // plug-in hybrid: telemetry also has a battery %
+    if (o.url.includes('/v3/telemetry')) { const j = JSON.parse(r.text); j.payload.batteryLevel = 70; return { ...r, text: JSON.stringify(j) }; } return r; } });
+  const r23p = await lib23.readElectric();
+  check('23n plug-in hybrid without fuelRange: telemetry distanceToEmpty (fuel + battery) not shown as range on fuel', () => { assert.strictEqual(r23p.fuelPct, 18); assert.strictEqual(r23p.fuelRangeKm, null); });
+  cloud.fuel = null; cloud.fuelKm = null; cloud.warn = null; await HY.d.read('test');
+  check('23i a read without fuel values keeps the last known, no trigger, nothing removed', () => { assert.strictEqual(HY.caps.toyota_fuel, 18); assert.strictEqual(HY.caps.toyota_fuel_range, 150);
+    assert.strictEqual(HY.caps.toyota_warnings, 2); assert.strictEqual(homey.fired.fuel_below.length, 1); assert.deepStrictEqual(HY.d.removed.filter((k) => FUEL_CAPS.includes(k)), []); });
+  cloud.fuel = 25; await HY.d.read('test');
+  check('23j a rise fires nothing', () => assert.strictEqual(homey.fired.fuel_below.length, 1));
+  check('23k manifest: capabilities English, Insights on, not on the driver list (added per car)', () => FUEL_CAPS.forEach((k) => { const c = manifest.capabilities[k];
+    assert.ok(c && c.insights === true, k); assert.deepStrictEqual(Object.keys(c.title), ['en']); assert.ok(!/[()]/.test(c.title.en), k); assert.ok(!drv.capabilities.includes(k), k); }));
+  check('23l manifest: fuel cards only for cars with the capability', () => ['toyota_fuel_changed', 'fuel_below', 'toyota_fuel_range_changed', 'toyota_warnings_changed'].forEach((id) => {
+    const t = manifest.flow.triggers.find((x) => x.id === id); assert.ok(t, id); assert.ok(/capabilities=toyota_(fuel|fuel_range|warnings)/.test(t.args.find((a) => a.type === 'device').filter), id); }));
+  check('23m car_read tokens unchanged (no new tokens)', () => assert.strictEqual(tokenDefs.length, 19));
+  cloud.hybrid2 = false; cloud.fuel = null; cloud.fuelKm = null; cloud.warn = null;
 
   console.log('passed', passed, 'failed', failed);
   process.exit(failed ? 1 : 0);
