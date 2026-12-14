@@ -1,4 +1,7 @@
 {
+  "1.4.6": {
+    "en": "No change you will notice. The app now writes Homey's memory and CPU warnings to its log, so an unexpected app restart can be traced."
+  },
   "1.4.5": {
     "en": "Hybrid and petrol cars: fuel level (%), range on fuel (km) and the number of warning lights, with Insights, and a Flow card 'The fuel level dropped below'. They appear after the first read that reports a fuel level; electric cars are unchanged."
   },
