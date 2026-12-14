@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - test/desk-test.js - desk test with a fake Homey + fake Toyota cloud - v1.6.0 - 2026-12-14 15:00
+// Toyota (com.toyota) - test/desk-test.js - desk test with a fake Homey + fake Toyota cloud - v1.8.0 - 2026-12-14 19:40
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: drivers/car (driver.js + device.js) + lib/toyota.js on the desk (no network, no Homey).
@@ -40,6 +40,7 @@
 // - v1.6.0 (14 Dec 2026 15:00, Rene "do all" after the forum study): fake condition / action cards keep their run
 //   listeners; 23m = 22 tags (data_age_min, latitude, longitude); section 25 data age condition + tag, position off /
 //   on, read interval actions, diagnostics without login data, widget values, manifest (widget, settings page, route).
+// - v1.7.0-v1.8.0 (14 Dec 2026): sections 26-28 (two accounts; fresh data, charging speed, trips; car's own picture).
 // ------------------------------------------------------------------------
 // User Config:
 const HOME = { lat: 52.0, lon: 5.0 };     // fake Homey location (target: fake geolocation)
@@ -122,7 +123,7 @@ async function request(o) {
   if (u.pathname === '/v1/trips') { cloud.tripCalls = (cloud.tripCalls || 0) + 1; cloud.tripUrl = o.url; // v1.7.0
     return { status: 200, headers: {}, text: JSON.stringify({ payload: { trips: cloud.trips || [] } }) }; }
   if (u.pathname === '/v1/vehicle/climate-settings') return { status: 200, headers: {}, text: JSON.stringify({ payload: cloud.phSettings }) }; // v1.2
-  if (u.pathname === '/v2/vehicle/guid') return { status: 200, headers: {}, text: JSON.stringify({ payload: [{ vin: 'VIN1', nickName: 'Silver', modelName: 'bZ4X', evVehicle: true }, { vin: 'VIN2', modelName: 'C-HR+', evVehicle: cloud.hybrid2 ? false : undefined, extendedCapabilities: { vehicleStatus: !cloud.noStatusCar } }] }) };
+  if (u.pathname === '/v2/vehicle/guid') return { status: 200, headers: {}, text: JSON.stringify({ payload: [{ vin: 'VIN1', nickName: 'Silver', modelName: 'bZ4X', evVehicle: true, image: cloud.pic }, { vin: 'VIN2', modelName: 'C-HR+', evVehicle: cloud.hybrid2 ? false : undefined, extendedCapabilities: { vehicleStatus: !cloud.noStatusCar } }] }) };
   if (u.pathname === '/v1/vehicle/electric/status') {
     if (cloud.dataStatus !== 200) return { status: cloud.dataStatus, headers: {}, text: '{}' };
     return { status: 200, headers: {}, text: JSON.stringify({ payload: { batteryLevel: cloud.halfReport ? undefined : (o.headers.vin === 'VIN2' ? 40 : (cloud.batt || 64)), // v1.7.0 cloud.batt; v1.7.1 halfReport
@@ -1087,6 +1088,22 @@ async function makeDevice(homey, driver, paired) {
   // 27p v1.7.1 review: switching trips on again starts fresh
   F27.store.tripLast = '2026-01-01T00:00:00Z'; F27.store.tripTries = 2; await F27.d.onSettings({ newSettings: { trips: true }, changedKeys: ['trips'] });
   check('27p trips switched again: no old trip state', () => { assert.strictEqual(F27.store.tripLast, null); assert.strictEqual(F27.store.tripTries, 0); });
+  // 28 v1.8.0: the car's own picture (Toyota's stock picture link from the car list)
+  const picOf = async (v) => { cloud.pic = v; const r = await createToyota({ username: 'u', password: 'pw1', vin: 'VIN1', request }).readElectric(); return r.picture; };
+  const p28a = await picOf('https://dj3z27z47basa.cloudfront.net/5022d83c-b23f');
+  const p28b = await picOf('http://dj3z27z47basa.cloudfront.net/x'); const p28c = await picOf('https://evil.example.com/x.png');
+  const p28d = await picOf('https://u:p@x.cloudfront.net/x'); const p28e = await picOf(undefined); const p28f = await picOf('https://x.cloudfront.net/' + 'a'.repeat(300));
+  cloud.pic = undefined;
+  check('28a lib picture: https cloudfront link kept; http / other host / login part / missing / too long = null', () => {
+    assert.strictEqual(p28a, 'https://dj3z27z47basa.cloudfront.net/5022d83c-b23f'); [p28b, p28c, p28d, p28e, p28f].forEach((p) => assert.strictEqual(p, null)); });
+  delete F27.store.picUrl; const logs28 = []; const oldLog = F27.d.log; F27.d.log = (...a) => logs28.push(a.join(' '));
+  await F27.d._picture('https://a.cloudfront.net/1', false); await F27.d._picture('https://a.cloudfront.net/1', false);
+  check('28b device: first link stored for the widget; same link again = no work', () => { assert.strictEqual(F27.store.picUrl, 'https://a.cloudfront.net/1'); assert.strictEqual(logs28.length, 1); });
+  await F27.d._picture('https://a.cloudfront.net/2', false); await F27.d._picture(null, false);
+  check('28c device: new link replaces; no link = link kept; no link in the app log', () => { assert.strictEqual(F27.store.picUrl, 'https://a.cloudfront.net/2'); assert.strictEqual(logs28.length, 2); assert.ok(!logs28.join(' ').includes('cloudfront')); });
+  F27.d.log = oldLog;
+  check('28d diagnostics: picture yes / no only (no link)', () => { const dg = JSON.stringify(F27.d.diagnostics()); assert.ok(dg.includes('"picture":true')); assert.ok(!dg.includes('cloudfront')); });
+  check('28e device: no Homey image, no Artwork (not shown for a car, live 14 Dec)', () => { const src = fs.readFileSync(path.join(__dirname, '..', 'drivers', 'car', 'device.js'), 'utf8'); assert.ok(!/setAlbumArtImage|createImage/.test(src)); });
   cloud.odo = odo27; F27.settings.trips = false; ALL.splice(ALL.indexOf(F27.d), 1);
 
   // 25 - v1.6.0 forum wishes: data age, position, read interval actions, diagnostics, widget
@@ -1112,13 +1129,15 @@ async function makeDevice(homey, driver, paired) {
   check('25d diagnostics: state shown, no e-mail / password / tokens / full VIN / position', () => { assert.strictEqual(dg.lastTry.ok, true); assert.strictEqual(dg.vin, '...' + 'VIN1'.slice(-6));
     ['user@example.com', 'pw1', S25.store.tokens.accessToken === 'A' ? 'accessToken' : 'x', S25.store.tokens.refreshToken, 'lat', 'lon'].forEach((x) => assert.ok(!dgs.includes('"' + x + '"') && !dgs.includes(x === 'lat' || x === 'lon' ? '"' + x + '":' : x), x)); });
   const App25 = require('../app.js'); const app25 = new App25(); S25.d.getId = () => 'dev-25';
-  app25.homey = { drivers: { getDriver: () => ({ getDevices: () => [S25.d] }) }, manifest: { version: '1.7.2' } };
+  app25.homey = { drivers: { getDriver: () => ({ getDevices: () => [S25.d] }) }, manifest: { version: '1.8.0' } };
+  S25.store.picUrl = 'https://a.cloudfront.net/w'; const w0 = await app25.getWidgetCar('dev-25'); delete S25.store.picUrl; // v1.8.0
+  check('28f widget api gives the picture link (none = null)', () => { assert.strictEqual(w0.picture, 'https://a.cloudfront.net/w'); });
   const w1 = await app25.getWidgetCar('dev-25'); const w2 = await app25.getWidgetCar('other');
   app25.homey.drivers.getDriver = () => ({ getDevices: () => [S25.d, N25.d] }); const w3 = await app25.getWidgetCar('other');
   const dAll = await app25.getDiagnostics();
-  check('25e widget: chosen car values; unknown id with one car = that car; with two = not found', () => { assert.strictEqual(w1.found, true); assert.strictEqual(w1.battery, S25.caps.measure_battery);
+  check('25e widget: chosen car values; unknown id with one car = that car; with two = not found', () => { assert.strictEqual(w1.found, true); assert.strictEqual(w1.battery, S25.caps.measure_battery); assert.strictEqual(w1.picture, null);
     assert.strictEqual(w2.found, true); assert.strictEqual(w3.found, false); });
-  check('25e app diagnostics: version + both cars', () => { assert.strictEqual(dAll.version, '1.7.2'); assert.strictEqual(dAll.cars.length, 2); assert.strictEqual(dAll.cars[0].car, 'car 1'); assert.ok(!('name' in dAll.cars[0])); });
+  check('25e app diagnostics: version + both cars', () => { assert.strictEqual(dAll.version, '1.8.0'); assert.strictEqual(dAll.cars.length, 2); assert.strictEqual(dAll.cars[0].car, 'car 1'); assert.ok(!('name' in dAll.cars[0])); });
   check('25f manifest: widget car (app devices, one car), preview images, settings page, diagnostics route', () => { const w = manifest.widgets && manifest.widgets.car;
     assert.ok(w); assert.deepStrictEqual(w.devices, { type: 'app', singular: true }); assert.ok(fs.existsSync(path.join(__dirname, '..', 'widgets', 'car', 'preview-light.png')));
     assert.ok(fs.existsSync(path.join(__dirname, '..', 'settings', 'index.html'))); assert.ok(/src="\/homey\.js"/.test(fs.readFileSync(path.join(__dirname, '..', 'settings', 'index.html'), 'utf8'))); assert.deepStrictEqual(manifest.api.getDiagnostics, { method: 'GET', path: '/diagnostics' }); });

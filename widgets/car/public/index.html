@@ -1,10 +1,12 @@
 <!DOCTYPE html>
-<!-- Toyota (com.toyota) - widgets/car/public/index.html - dashboard widget "Toyota" - v1.6.0 - 2026-12-14 15:00 -->
+<!-- Toyota (com.toyota) - widgets/car/public/index.html - dashboard widget "Toyota" - v1.8.0 - 2026-12-14 19:40 -->
 <!-- Key Features: shows one car (chosen in the widget's Devices setting): battery % (or fuel % for a hybrid / petrol
      car) with range, charging, locked / open, pre-heat, at home, and how old the car's last report is. Reads the app
      every 60 s (GET / of widgets/car/api.js - capability values, never a call to Toyota). -->
 <!-- Arguments: none (Homey.getDeviceIds() gives the chosen car). -->
-<!-- Version Review: v1.6.0 (14 Dec 2026 15:00, Rene "do all" after the forum study of other car apps): first version. -->
+<!-- Version Review: v1.6.0 (14 Dec 2026 15:00, Rene "do all" after the forum study of other car apps): first version.
+     v1.8.0 (14 Dec 2026 19:40, Rene "each car shows its own picture"): the car's own Toyota picture at the right (when known);
+     store previews show a bZ4X picture and the name "bZ4X" (no plate or VIN, Rene 19:40). -->
 <!-- User Config: REFRESH_MS (below) - target: this widget, how often it reads the app. -->
 <html>
 <head>
@@ -13,9 +15,12 @@
     .big { font-size: var(--homey-font-size-xxlarge); font-weight: var(--homey-font-weight-bold); line-height: var(--homey-line-height-xxlarge); }
     .row { font-size: var(--homey-font-size-small); line-height: var(--homey-line-height-small); color: var(--homey-text-color-light); }
     .warn { color: var(--homey-text-color-warning); }
+    /* v1.8.0: the car's own picture, right side, same widget height */
+    #pic { float: right; width: 42%; max-height: 110px; object-fit: contain; margin-left: 8px; display: none; }
   </style>
 </head>
 <body class="homey-widget">
+  <img id="pic" alt="">
   <div class="homey-text-bold" id="name">Toyota</div>
   <div class="big" id="main">-</div>
   <div class="row" id="state"></div>
@@ -28,6 +33,10 @@
     function show(c) {
       if (!c || !c.found) { document.getElementById('main').textContent = 'Choose a car'; return; } // no car chosen / found
       document.getElementById('name').textContent = c.name;                // car name
+      const pic = document.getElementById('pic');                           // v1.8.0: the car's own picture
+      if (c.picture && pic.getAttribute('src') !== c.picture) pic.src = c.picture; // set only when it changed
+      pic.style.display = c.picture ? 'block' : 'none';                     // hidden when Toyota gave none
+      pic.onerror = () => { pic.style.display = 'none'; };                  // picture did not load: hide it
       const pct = c.battery !== null ? c.battery : c.fuel;                  // battery %, else fuel % (hybrid / petrol)
       const km = c.battery !== null ? c.rangeKm : c.fuelRangeKm;            // range on battery, else on fuel
       document.getElementById('main').textContent = (pct === null ? '-' : pct + ' %') + (km === null ? '' : ' · ' + km + ' km');

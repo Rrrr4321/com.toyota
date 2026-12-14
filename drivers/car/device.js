@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - drivers/car/device.js - one car, read + car commands - v1.7.1 - 2026-12-14 15:40
+// Toyota (com.toyota) - drivers/car/device.js - one car, read + car commands - v1.8.0 - 2026-12-14 19:40
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: one Toyota (by VIN) through the MyToyota Europe cloud (lib/toyota.js; reads never wake the car - only commands, and v1.7.0 fresh_data when the user allows it).
@@ -160,6 +160,9 @@
 //   and base when % or time is unknown; fresh_data limits count per CAR (all devices with this VIN); no fresh read
 //   on a deleted device; switching trips on again starts fresh (no old trips replayed); charging-speed base may be
 //   as old as two read intervals; diagnostics show allowWake / trips and the fresh-data count.
+// - v1.8.0 (14 Dec 2026 19:40, Rene "each car shows its own picture"): _picture() shows the car's own Toyota picture (link from
+//   the car list, no extra call) in the dashboard widget: store picUrl; same link again = no work; diagnostics show
+//   picture yes / no. (Device-page Artwork, as the Skoda app, was tried on HP23 and is not shown for a car: dropped.)
 // - v1.4.3 (2 Dec 2026 16:30, Rene via POC: App Store review): comments added to every bare line, no code change.
 // - v1.4.2 (1 Dec 2026 16:40, Vahur's button test 16:14 via POC): hazard_off refused by Toyota (HTTP 400
 //   CTP-REMOTE-40006, same for bZ4X users of the HA Toyota integration, pytoyoda/ha_toyota issue 471); the car turned
@@ -344,7 +347,20 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
 
   // onUninit / onDeleted - stop the timers
   async onUninit() { this._stop(); }
-  async onDeleted() { this.deleted = true; this._stop(); }   // v1.3: deleted = confirmation / auto-off stop
+  async onDeleted() {
+    this.deleted = true; this._stop();                           // v1.3: deleted = confirmation / auto-off stop
+  }
+
+  // _picture - v1.8.0: keep the car's own picture link (url = Toyota's stock picture link) for the dashboard widget.
+  // Live check 14 Dec 19:36 (HP23): Homey showed the picture as Artwork nowhere on a car's device page, so the app
+  // only stores the link (no Homey image). Same link again = no work. boot is kept for the call after a restart.
+  async _picture(url, boot) {
+    if (this.deleted || !url || url === this._get('picUrl', null)) return; // deleted, no link, or no change (E3)
+    try {
+      await this._set('picUrl', url);                            // read by the widget (app.js getWidgetCar)
+      this.log('Car picture link kept for the widget');          // app log (no link in the log)
+    } catch (e) { this.error('car picture', e.message); }        // only logged: the widget then shows no picture
+  }
   _stop() {
     if (this.firstTimer) this.homey.clearTimeout(this.firstTimer);  // stop the first-read timer
     if (this.tickTimer) this.homey.clearInterval(this.tickTimer);  // stop the every-minute tick
@@ -622,6 +638,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
         this._fire(out, true);                                   // trigger "Car data was read"
         this._fuelBelow(prevFuel, Number.isFinite(r.fuelPct) ? r.fuelPct : null); // v1.4.5: "The fuel level dropped below"
         await this._trips(client, prevGood, out);                // v1.7.0: trips (only when switched on and the car drove)
+        await this._picture(r.picture, false);                   // v1.8.0: the car's own picture (only when the link changed)
       } finally {
         if (gen === this.loginGen) {                             // v1.5.0: a Repair during this read keeps its own tokens
           await this._set('tokens', client.tokens());            // keep (refreshed) tokens even after a data error
@@ -1424,6 +1441,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
           slowUntil: iso(this._get('slowUntil', 0)) },          // back-off, 12 h wait, 429 slow-down
         settings: { interval: this._intervalMin(), lockInterval: this._lockMin(), sharePosition: this.getSetting('share_position') === true,
           allowWake: this.getSetting('allow_wake') === true, trips: this.getSetting('trips') === true, // v1.7.1
+          picture: !!this._get('picUrl', null),                  // v1.8.0: own car picture known (yes / no, no link)
           freshToday: (() => { const x = this._get('freshDay', null); return x && x.day === this._day(Date.now()) ? Number(x.n) || 0 : 0; })(), // v1.7.1 fresh-data requests today
           language: this.getSetting('language') || 'auto' },
         warning: this._get('offWarn', false) ? 'lights-off' : null,

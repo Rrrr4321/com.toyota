@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - app.js - app entry + command record + diagnostics API - v1.6.1 - 2026-12-14 15:25
+// Toyota (com.toyota) - app.js - app entry + command record + diagnostics API - v1.8.0 - 2026-12-14 19:40
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: this app. Every car is a device (drivers/car) that reads itself.
@@ -23,6 +23,8 @@
 //   + getWidgetCar for the dashboard widget "Toyota" (widgets/car).
 // - v1.6.1 (14 Dec 2026 15:25, live check on HP23): diagnostics list cars as "car N" (a car name held plate + full VIN);
 //   getWidgetCar returns matched (false = the widget id matched no car and the one-car fallback was used).
+// - v1.8.0 (14 Dec 2026 19:40, Rene "each car shows its own picture"): getWidgetCar also gives picture (the car's own Toyota
+//   picture link from the device store, or null).
 // ------------------------------------------------------------------------
 // User Config:
 // API_LIMIT - target: the app API GET /commands - records per car at most (the device keeps the same number)
@@ -90,7 +92,7 @@ class ToyotaApp extends Homey.App {                              // the app itse
     if (!d && devices.length === 1) d = devices[0];              // one car: that one
     if (!d) return { found: false };
     const v = (c) => (d.hasCapability(c) ? d.getCapabilityValue(c) : null); // capability value or null
-    return { found: true, matched, name: d.getName(), battery: v('measure_battery'), rangeKm: v('toyota_range'), fuel: v('toyota_fuel'),
+    return { found: true, matched, picture: d.getStoreValue('picUrl') || null, name: d.getName(), battery: v('measure_battery'), rangeKm: v('toyota_range'), fuel: v('toyota_fuel'),
       fuelRangeKm: v('toyota_fuel_range'), charging: v('toyota_charging'), locked: v('toyota_locked'), open: v('toyota_open'),
       preheat: v('toyota_preheat'), atHome: v('toyota_at_home'), reported: v('toyota_car_reported'), readStatus: v('toyota_read_status'),
       dataAgeMin: typeof d.dataAgeMin === 'function' ? d.dataAgeMin() : null };
