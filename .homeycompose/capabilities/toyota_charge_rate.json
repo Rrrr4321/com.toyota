@@ -1,0 +1,15 @@
+{
+  "type": "number",
+  "title": {
+    "en": "Charging speed (estimate)"
+  },
+  "units": {
+    "en": "%/h"
+  },
+  "decimals": 1,
+  "getable": true,
+  "setable": false,
+  "uiComponent": "sensor",
+  "insights": true,
+  "icon": "/assets/capabilities/charging.svg"
+}

@@ -1,7 +1,9 @@
 {
   "pair": {
     "no_cars": "No car was found on this MyToyota account. Add the car in the MyToyota phone app first.",
-    "wrong_car": "This car is not on that MyToyota account. Log in with the account the car was added with."
+    "wrong_car": "This car is not on that MyToyota account. Log in with the account the car was added with.",
+    "all_added": "All cars on this account are already added.",
+    "dup_car": "This account already has its own device for this car. Use that one, or log in with the account this device belongs to."
   },
   "read": {
     "busy": "A read is already running",
@@ -41,7 +43,8 @@
     "gate": {
       "allow_open": "__cmd__ is switched off: turn on 'Allow unlock and opening' in the device settings.",
       "allow_engine": "__cmd__ is switched off: turn on 'Allow engine start' in the device settings.",
-      "allow_charge": "__cmd__ is switched off: turn on 'Allow charging commands' in the device settings."
+      "allow_charge": "__cmd__ is switched off: turn on 'Allow charging commands' in the device settings.",
+      "allow_wake": "__cmd__ is switched off: turn on 'Allow waking the car for fresh data' in the device settings."
     },
     "gap": "A command was sent less than __min__ minutes ago (device setting).",
     "daily": "Already __max__ commands today (device setting).",
@@ -72,11 +75,15 @@
       "window_off": "Windows (power-window-off)",
       "window_close": "Close the windows",
       "charge_now": "Charge now",
-      "charge_timer": "Set the car's next charge"
+      "charge_timer": "Set the car's next charge",
+      "fresh_data": "Get fresh data from the car"
     },
     "nohazardoff": "Toyota has no 'hazard lights off' command - the car switches its hazard lights off by itself after about a minute. Nothing was sent.",
     "offfailed": "__cmd__ could not be sent automatically - check the car's lights.",
-    "badtime": "Choose a day and a start time (and an end time for 'with end time')."
+    "badtime": "Choose a day and a start time (and an end time for 'with end time').",
+    "fresh": "Fresh data: the car was asked for a new report; the app reads it in 30 seconds.",
+    "freshgap": "__cmd__: at most once per __min__ minutes (each request wakes the car).",
+    "freshdaily": "__cmd__: at most __max__ times a day (each request wakes the car)."
   },
   "rec": {
     "confirmed": "__cmd__: confirmed by the car after __s__ s (__src__, __time__)",

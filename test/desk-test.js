@@ -102,6 +102,8 @@ async function request(o) {
     // v1.5.0: rtJwt = a refresh token that is a JWT with exp (still unique per issue)
     const rtok = cloud.rtJwt ? 'h.' + Buffer.from(JSON.stringify({ exp: 2000000000, n: cloud.rt })).toString('base64') + '.s' : 'R' + cloud.rt;
     return { status: 200, headers: {}, text: JSON.stringify({ access_token: 'A', refresh_token: rtok, id_token: jwt(), expires_in: 3600 }) }; }
+  if (o.method === 'POST' && u.pathname === '/v2/remote/electric/realtime-status') { cloud.realtime = (cloud.realtime || 0) + 1; cloud.rtBody = o.body; // v1.7.0 fresh data
+    return { status: 200, headers: {}, text: JSON.stringify({ status: { messages: [{ responseCode: 'CTP-GENERIC-20001' }] } }) }; }
   if (o.method === 'POST' && u.pathname === '/v2/remote/climate-control') { cloud.phBodies.push(JSON.parse(o.body)); // v1.2 command
     if (cloud.phMode === 'net') { const e = new Error('Toyota: no answer'); e.code = 'net'; throw e; }
     if (cloud.phMode === '202') return { status: 202, headers: {}, text: '' };
@@ -117,11 +119,13 @@ async function request(o) {
     // v1.3.1: the real electric/command answers a plain status without payload.returnCode (live test 30 Nov)
     return { status: 200, headers: {}, text: JSON.stringify({ status: 'success', code: 200 }) }; }
   assert.strictEqual(o.method, 'GET', 'data call must be GET');
+  if (u.pathname === '/v1/trips') { cloud.tripCalls = (cloud.tripCalls || 0) + 1; cloud.tripUrl = o.url; // v1.7.0
+    return { status: 200, headers: {}, text: JSON.stringify({ payload: { trips: cloud.trips || [] } }) }; }
   if (u.pathname === '/v1/vehicle/climate-settings') return { status: 200, headers: {}, text: JSON.stringify({ payload: cloud.phSettings }) }; // v1.2
   if (u.pathname === '/v2/vehicle/guid') return { status: 200, headers: {}, text: JSON.stringify({ payload: [{ vin: 'VIN1', nickName: 'Silver', modelName: 'bZ4X', evVehicle: true }, { vin: 'VIN2', modelName: 'C-HR+', evVehicle: cloud.hybrid2 ? false : undefined, extendedCapabilities: { vehicleStatus: !cloud.noStatusCar } }] }) };
   if (u.pathname === '/v1/vehicle/electric/status') {
     if (cloud.dataStatus !== 200) return { status: cloud.dataStatus, headers: {}, text: '{}' };
-    return { status: 200, headers: {}, text: JSON.stringify({ payload: { batteryLevel: o.headers.vin === 'VIN2' ? 40 : 64,
+    return { status: 200, headers: {}, text: JSON.stringify({ payload: { batteryLevel: o.headers.vin === 'VIN2' ? 40 : (cloud.batt || 64), // v1.7.0 cloud.batt
       evRange: { value: 280, unit: 'km' }, chargingStatus: cloud.charging, remainingChargeTime: 80, lastUpdateTimestamp: cloud.elAt } }) };
   }
   if (u.pathname === '/v3/telemetry') return { status: 200, headers: {}, text: JSON.stringify({ payload: { odometer: { value: cloud.odo, unit: 'km' }, timestamp: '2026-11-28T20:00:00Z',
@@ -147,7 +151,7 @@ function tr(key, vars) {
 }
 // makeHomey - fake homey object (timers off; the test calls maybeRead itself)
 function makeHomey() {
-  const fired = { car_read: [], read_failed: [], command_done: [], fuel_below: [] }; // trigger calls per card (v1.4.5: + fuel_below)
+  const fired = { car_read: [], read_failed: [], command_done: [], fuel_below: [], trip_ended: [] }; // v1.7.0 + trip_ended // trigger calls per card (v1.4.5: + fuel_below)
   const runs = {};                                                // v1.4.5: run listener per trigger card
   return {
     fired, runs,
@@ -210,7 +214,7 @@ async function makeDevice(homey, driver, paired) {
   const good = await h.login({ username: ' user@example.com ', password: 'pw1' });
   const list = await h.list_devices();
   check('1 login ok', () => assert.strictEqual(good, true));
-  check('1 two cars, names, VIN as id', () => { assert.strictEqual(list.length, 2); assert.strictEqual(list[0].name, 'Silver'); assert.strictEqual(list[1].name, 'C-HR+'); assert.strictEqual(list[1].data.id, 'VIN2'); });
+  check('1 two cars, names, VIN as id', () => { assert.strictEqual(list.length, 2); assert.strictEqual(list[0].name, 'Silver'); assert.strictEqual(list[1].name, 'C-HR+'); assert.ok(/^VIN2-[0-9a-f]{10}$/.test(list[1].data.id), list[1].data.id); assert.strictEqual(list[1].data.vin, 'VIN2'); }); // v1.7.0 VIN + account code
   check('1 settings carry the e-mail (trimmed), never the password (v1.5.0)', () => { assert.strictEqual(list[0].settings.username, 'user@example.com'); assert.ok(!('password' in list[0].settings)); assert.ok(!JSON.stringify(list).includes('pw1')); });
   check('1 pairing tokens handed over', () => assert.strictEqual(list[0].store.pairTokens.accessToken, 'A'));
   check('1 v1.5.0: second car its OWN pairing tokens (review: never a shared refresh token)', () => { assert.ok(list[1].store.pairTokens.refreshToken); assert.notStrictEqual(list[1].store.pairTokens.refreshToken, list[0].store.pairTokens.refreshToken); });
@@ -908,7 +912,7 @@ async function makeDevice(homey, driver, paired) {
     assert.ok(c && c.insights === true, k); assert.deepStrictEqual(Object.keys(c.title), ['en']); assert.ok(!/[()]/.test(c.title.en), k); assert.ok(!drv.capabilities.includes(k), k); }));
   check('23l manifest: fuel cards only for cars with the capability', () => ['toyota_fuel_changed', 'fuel_below', 'toyota_fuel_range_changed', 'toyota_warnings_changed'].forEach((id) => {
     const t = manifest.flow.triggers.find((x) => x.id === id); assert.ok(t, id); assert.ok(/capabilities=toyota_(fuel|fuel_range|warnings)/.test(t.args.find((a) => a.type === 'device').filter), id); }));
-  check('23m car_read tokens: 19 + 3 of v1.6.0 (data age, latitude, longitude)', () => assert.strictEqual(tokenDefs.length, 22));
+  check('23m car_read tokens: 19 + 3 of v1.6.0 + 2 of v1.7.0 (charging speed / power estimate)', () => assert.strictEqual(tokenDefs.length, 24));
   cloud.hybrid2 = false; cloud.fuel = null; cloud.fuelKm = null; cloud.warn = null;
 
   // 24 - v1.5.0 tokens only, no password kept
@@ -977,18 +981,94 @@ async function makeDevice(homey, driver, paired) {
   check('24j manifest: no password setting, Repair view = login_credentials', () => { const ids = []; (drv.settings || []).forEach((g) => (g.children || [g]).forEach((c) => ids.push(c.id)));
     assert.ok(!ids.includes('password')); assert.ok(ids.includes('username')); assert.strictEqual(drv.repair[0].template, 'login_credentials'); });
   // 24l review: pairing - a second list_devices call sends no password; a failed extra login stops the others
+  const all24 = driver.getDevices; driver.getDevices = () => [];   // v1.7.0: no cars added yet (else the account's cars are hidden)
   const pairOnce = {}; await driver.onPair({ setHandler: (n, fn) => { pairOnce[n] = fn; } });
   await pairOnce.login({ username: 'user@example.com', password: 'pw1' }); await pairOnce.list_devices(); const p24l = cloud.pwSends;
   await pairOnce.list_devices();
   check('24l second list_devices call: no password sent', () => assert.strictEqual(cloud.pwSends, p24l));
   const pairFail = {}; await driver.onPair({ setHandler: (n, fn) => { pairFail[n] = fn; } });
   await pairFail.login({ username: 'user@example.com', password: 'pw1' }); cloud.pass = 'changed'; const p24m = cloud.pwSends;
-  const l24m = await pairFail.list_devices(); cloud.pass = 'pw1';
+  const l24m = await pairFail.list_devices(); cloud.pass = 'pw1'; driver.getDevices = all24;
   check('24m failed extra login: password sent once, the car gets no tokens', () => { assert.strictEqual(cloud.pwSends - p24m, 1); assert.ok(!l24m[1].store.pairTokens); });
   // 24n review: a moved device never hands its password to the client, even when emptying it failed
   O1.settings.password = 'pw1';
   check('24n loginId set: no password for the client', () => assert.strictEqual(O1.d._pw(), ''));
   O1.settings.password = '';
+
+  // 26 - v1.7.0 one car on two MyToyota accounts (e.g. two people sharing a car)
+  const all26 = driver.getDevices;
+  const OLD = await makeDevice(homey, driver, { data: { id: 'VIN1' }, settings: { username: 'rene@example.com', vin: 'VIN1' } }); // pre-1.7 device: id = VIN
+  driver.getDevices = () => [OLD.d];
+  const p26 = {}; await driver.onPair({ setHandler: (n, fn) => { p26[n] = fn; } });
+  await p26.login({ username: 'Rene@example.com', password: 'pw1' }); const l26 = await p26.list_devices();
+  check('26a same account: a car it already has (old VIN id) is not offered again', () => { assert.ok(!l26.some((x) => x.data.vin === 'VIN1')); assert.ok(l26.some((x) => x.data.vin === 'VIN2')); });
+  const q26 = {}; await driver.onPair({ setHandler: (n, fn) => { q26[n] = fn; } });
+  await q26.login({ username: 'wife@example.com', password: 'pw1' }); const m26 = await q26.list_devices();
+  const W26 = m26.find((x) => x.data.vin === 'VIN1');
+  check('26b other account: the same car is offered, with its own id', () => { assert.ok(W26); assert.notStrictEqual(W26.data.id, 'VIN1'); assert.notStrictEqual(W26.data.id, l26[0].data.id); });
+  const WIFE = await makeDevice(homey, driver, W26); WIFE.store.loginId = 'w1'; const wTok = JSON.stringify(WIFE.store.tokens || null);
+  driver.getDevices = () => [OLD.d, WIFE.d];
+  const r26 = {}; await driver.onRepair({ setHandler: (n, fn) => { r26[n] = fn; } }, OLD.d);
+  const ok26 = await r26.login({ username: 'rene@example.com', password: 'pw1' });
+  check('26c Repair of one person\'s device never touches the other person\'s device of the same car', () => { assert.strictEqual(ok26, true); assert.strictEqual(JSON.stringify(WIFE.store.tokens || null), wTok); assert.strictEqual(WIFE.store.loginId, 'w1'); });
+  check('26d a 1.7 device reads with its VIN (data.vin), not its id', () => assert.strictEqual(WIFE.d._vin(), 'VIN1'));
+  const r26b = {}; await driver.onRepair({ setHandler: (n, fn) => { r26b[n] = fn; } }, OLD.d); let e26e = null;
+  try { await r26b.login({ username: 'wife@example.com', password: 'pw1' }); } catch (x) { e26e = x; }
+  check('26e Repair to an e-mail that already has this car is refused (review: no duplicate)', () => { assert.strictEqual(e26e && e26e.message, EN.pair.dup_car); assert.strictEqual(OLD.settings.username, 'rene@example.com'); });
+  const OLD2 = await makeDevice(homey, driver, { data: { id: 'VIN2' }, settings: { username: 'rene@example.com', vin: 'VIN2' } }); driver.getDevices = () => [OLD.d, OLD2.d];
+  const p26f = {}; await driver.onPair({ setHandler: (n, fn) => { p26f[n] = fn; } }); const pw26 = cloud.pwSends; let e26f = null;
+  try { await p26f.login({ username: 'rene@example.com', password: 'pw1' }); } catch (x) { e26f = x; }
+  check('26f every car already added: clear message, only the one check login sent', () => { assert.strictEqual(e26f && e26f.message, EN.pair.all_added); assert.strictEqual(cloud.pwSends - pw26, 1); });
+  ALL.splice(ALL.indexOf(OLD2.d), 1);
+  driver.getDevices = all26;
+
+  // 27 - v1.7.0 opt-in: fresh data (wakes the car), charging speed estimate, trips
+  const F27 = await makeDevice(homey, driver, list[0]); F27.d.freshWaitMs = 200;
+  F27.store.tokens = { ...A.store.tokens }; F27.store.tokensKey = F27.d._loginKey();
+  cloud.elAt = new Date().toISOString(); F27.store.triedAt = 0; await F27.d.read('test'); const rt0 = cloud.realtime || 0;
+  let e27 = null; try { await F27.d.carCommand('fresh_data', {}); } catch (x) { e27 = x; }
+  check('27a fresh data refused while "Allow waking" is off (default) - nothing sent', () => { assert.ok(e27); assert.strictEqual(e27.message, EN.cmd.gate.allow_wake.replace('__cmd__', EN.cmd.name.fresh_data)); assert.strictEqual(cloud.realtime || 0, rt0); });
+  F27.settings.allow_wake = true; F27.store.cmdAt = 0; const day27 = F27.store.cmdDay ? Number(F27.store.cmdDay.n) : 0; const at27 = F27.store.last.at;
+  const r27 = await F27.d.carCommand('fresh_data', {});
+  check('27b allowed: ONE realtime POST without a body, counted as a command, text says it reads in 30 s', () => { assert.strictEqual(cloud.realtime - rt0, 1); assert.strictEqual(cloud.rtBody, ''); assert.strictEqual(r27, EN.cmd.fresh); assert.strictEqual(Number(F27.store.cmdDay.n), day27 + 1); });
+  await tick(400);
+  check('27c the app reads the car after the wait', () => assert.notStrictEqual(F27.store.last.at, at27));
+  let e27d = null; try { await F27.d.carCommand('fresh_data', {}); } catch (x) { e27d = x; }
+  check('27d a second request within 15 min is refused, also with command gap 0 (review: Flow loop)', () => { assert.ok(e27d); assert.strictEqual(cloud.realtime - rt0, 1); });
+  F27.settings.cmd_gap_min = 0; F27.store.cmdAt = 0; let e27d2 = null; try { await F27.d.carCommand('fresh_data', {}); } catch (x) { e27d2 = x; }
+  check('27d2 gap 0: still refused with the 15-min text', () => { assert.strictEqual(e27d2 && e27d2.message, EN.cmd.freshgap.replace('__cmd__', EN.cmd.name.fresh_data).replace('__min__', '15')); assert.strictEqual(cloud.realtime - rt0, 1); });
+  F27.store.freshAt = 0; F27.store.freshDay = { day: F27.d._day(Date.now()), n: 6 }; let e27d3 = null; try { await F27.d.carCommand('fresh_data', {}); } catch (x) { e27d3 = x; }
+  check('27d3 6 requests today: refused', () => { assert.ok(e27d3 && /6/.test(e27d3.message)); assert.strictEqual(cloud.realtime - rt0, 1); });
+  delete F27.settings.cmd_gap_min;
+  // charging speed: 50 % -> 55 % in 30 min = 10 %/h; 70 kWh -> 7 kW
+  const t27 = Date.now() - 3600000; F27.settings.battery_kwh = 70; cloud.charging = 'charging';
+  cloud.batt = 50; cloud.elAt = new Date(t27).toISOString(); F27.store.triedAt = 0; await F27.d.read('test');
+  check('27e first report while charging: no estimate yet', () => assert.strictEqual(F27.store.good.chargePctH, null));
+  cloud.batt = 52; cloud.elAt = new Date(t27 + 720000).toISOString(); F27.store.triedAt = 0; await F27.d.read('test');
+  check('27e2 first whole-% step only marks the start (review: the base time lies inside a %)', () => assert.strictEqual(F27.store.good.chargePctH, null));
+  cloud.batt = 57; cloud.elAt = new Date(t27 + 720000 + 1800000).toISOString(); F27.store.triedAt = 0; await F27.d.read('test');
+  const tk27 = homey.fired.car_read[homey.fired.car_read.length - 1];
+  check('27f step to step: 5 % in 30 min = 10 %/h, 7 kW with 70 kWh; capabilities added; tags', () => { assert.strictEqual(F27.store.good.chargePctH, 10); assert.strictEqual(F27.store.good.chargeKw, 7);
+    assert.strictEqual(F27.caps.toyota_charge_rate, 10); assert.strictEqual(F27.caps.toyota_charge_kw, 7); assert.strictEqual(tk27.charge_rate_pct_h, 10); assert.strictEqual(tk27.charge_kw, 7); });
+  cloud.charging = 'none'; F27.store.triedAt = 0; await F27.d.read('test');
+  check('27g not charging: estimate empty', () => { assert.strictEqual(F27.store.good.chargePctH, null); assert.strictEqual(F27.caps.toyota_charge_rate, null); });
+  cloud.batt = 0;
+  // trips: off = no call; on: first read notes only; after driving: new trip fires once
+  const tc0 = cloud.tripCalls || 0; const odo27 = cloud.odo; F27.store.triedAt = 0; await F27.d.read('test');
+  check('27h trips off (default): no trips call', () => assert.strictEqual(cloud.tripCalls || 0, tc0));
+  const trip = (id, endMs, km) => ({ id, summary: { length: km * 1000, duration: 840, averageSpeed: 60, maxSpeed: 0, fuelConsumption: 0, startTs: new Date(endMs - 840000).toISOString(), endTs: new Date(endMs).toISOString(), startLat: 52.1, startLon: 4.3 }, hdc: { evDistance: km * 1000 }, scores: { global: 70 } });
+  const tripA = trip('a', Date.now() - 7200000, 5); F27.settings.trips = true; cloud.trips = [tripA]; const tf0 = homey.fired.trip_ended.length;
+  F27.store.triedAt = 0; await F27.d.read('test');
+  check('27i trips on, first read: one call, newest trip only noted (no old trip fired)', () => { assert.strictEqual((cloud.tripCalls || 0) - tc0, 1); assert.strictEqual(homey.fired.trip_ended.length, tf0); assert.ok(F27.store.tripLast); });
+  F27.store.triedAt = 0; await F27.d.read('test');
+  check('27j parked (odometer unchanged): no trips call', () => assert.strictEqual((cloud.tripCalls || 0) - tc0, 1));
+  cloud.trips = [trip('b', Date.now() - 600000, 12.34), tripA]; cloud.odo = odo27 + 12;
+  F27.store.triedAt = 0; await F27.d.read('test'); const tr27 = homey.fired.trip_ended[homey.fired.trip_ended.length - 1];
+  check('27k drove: new trip fires once with its values, no position in the tags', () => { assert.strictEqual(homey.fired.trip_ended.length - tf0, 1); assert.strictEqual(tr27.distance_km, 12.3); assert.strictEqual(tr27.duration_min, 14); assert.strictEqual(tr27.ev_pct, 100); assert.strictEqual(tr27.score, 70);
+    assert.ok(/^\d\d:\d\d$/.test(tr27.ended)); assert.ok(!JSON.stringify(tr27).includes('52.1')); assert.ok(/summary=False/.test(cloud.tripUrl)); });
+  F27.store.triedAt = 0; await F27.d.read('test');
+  check('27l same trip never fires twice', () => assert.strictEqual(homey.fired.trip_ended.length - tf0, 1));
+  cloud.odo = odo27; F27.settings.trips = false; ALL.splice(ALL.indexOf(F27.d), 1);
 
   // 25 - v1.6.0 forum wishes: data age, position, read interval actions, diagnostics, widget
   const S25 = await makeDevice(homey, driver, list[0]); S25.d.getName = () => 'Silver';
@@ -1013,13 +1093,13 @@ async function makeDevice(homey, driver, paired) {
   check('25d diagnostics: state shown, no e-mail / password / tokens / full VIN / position', () => { assert.strictEqual(dg.lastTry.ok, true); assert.strictEqual(dg.vin, '...' + 'VIN1'.slice(-6));
     ['user@example.com', 'pw1', S25.store.tokens.accessToken === 'A' ? 'accessToken' : 'x', S25.store.tokens.refreshToken, 'lat', 'lon'].forEach((x) => assert.ok(!dgs.includes('"' + x + '"') && !dgs.includes(x === 'lat' || x === 'lon' ? '"' + x + '":' : x), x)); });
   const App25 = require('../app.js'); const app25 = new App25(); S25.d.getId = () => 'dev-25';
-  app25.homey = { drivers: { getDriver: () => ({ getDevices: () => [S25.d] }) }, manifest: { version: '1.6.2' } };
+  app25.homey = { drivers: { getDriver: () => ({ getDevices: () => [S25.d] }) }, manifest: { version: '1.7.0' } };
   const w1 = await app25.getWidgetCar('dev-25'); const w2 = await app25.getWidgetCar('other');
   app25.homey.drivers.getDriver = () => ({ getDevices: () => [S25.d, N25.d] }); const w3 = await app25.getWidgetCar('other');
   const dAll = await app25.getDiagnostics();
   check('25e widget: chosen car values; unknown id with one car = that car; with two = not found', () => { assert.strictEqual(w1.found, true); assert.strictEqual(w1.battery, S25.caps.measure_battery);
     assert.strictEqual(w2.found, true); assert.strictEqual(w3.found, false); });
-  check('25e app diagnostics: version + both cars', () => { assert.strictEqual(dAll.version, '1.6.2'); assert.strictEqual(dAll.cars.length, 2); assert.strictEqual(dAll.cars[0].car, 'car 1'); assert.ok(!('name' in dAll.cars[0])); });
+  check('25e app diagnostics: version + both cars', () => { assert.strictEqual(dAll.version, '1.7.0'); assert.strictEqual(dAll.cars.length, 2); assert.strictEqual(dAll.cars[0].car, 'car 1'); assert.ok(!('name' in dAll.cars[0])); });
   check('25f manifest: widget car (app devices, one car), preview images, settings page, diagnostics route', () => { const w = manifest.widgets && manifest.widgets.car;
     assert.ok(w); assert.deepStrictEqual(w.devices, { type: 'app', singular: true }); assert.ok(fs.existsSync(path.join(__dirname, '..', 'widgets', 'car', 'preview-light.png')));
     assert.ok(fs.existsSync(path.join(__dirname, '..', 'settings', 'index.html'))); assert.ok(/src="\/homey\.js"/.test(fs.readFileSync(path.join(__dirname, '..', 'settings', 'index.html'), 'utf8'))); assert.deepStrictEqual(manifest.api.getDiagnostics, { method: 'GET', path: '/diagnostics' }); });

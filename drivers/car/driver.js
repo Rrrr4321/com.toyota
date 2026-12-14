@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - drivers/car/driver.js - pairing + Repair + flow cards - v1.6.0 - 2026-12-14 15:00
+// Toyota (com.toyota) - drivers/car/driver.js - pairing + Repair + flow cards - v1.7.0 - 2026-12-14 15:30
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: the "Car" devices of this app (one device per car on a MyToyota Europe account).
@@ -42,6 +42,11 @@
 //   Second-agent review same day: after a failed extra login no further password is sent (pairing + Repair); pairing
 //   works the extra logins out once per session (a second list_devices call sends nothing).
 // - v1.6.0 (14 Dec 2026 15:00, Rene "do all" after the forum study): data_older, set_interval, set_lock_interval.
+// - v1.7.0 review same day: cars already added are left out BEFORE the extra logins (no password sent for them; all
+//   added = pair.all_added); a Repair to an e-mail that already has this car is refused (pair.dup_car).
+// - v1.7.0 (14 Dec 2026 15:30, Rene: one car on two accounts "better now"; opt-in wake / trips): device id = VIN + a
+//   10-hex code of the e-mail (data.vin = VIN); a car the account already has is not offered again (also pre-1.7
+//   ids); Repair hands its login only to devices of the same e-mail. + action fresh_data, trigger trip_ended.
 // ------------------------------------------------------------------------
 // User Config:
 // (none)
@@ -49,6 +54,14 @@
 
 const Homey = require('homey');                                  // Homey Apps SDK v3
 const { createToyota } = require('../../lib/toyota');            // read-only MyToyota client
+const crypto = require('crypto');                                // v1.7.0: short account code for device ids
+
+// vinOf - v1.7.0: a device's VIN (data.vin since 1.7.0; older devices: data.id IS the VIN)
+const vinOf = (d) => { const x = d.getData() || {}; return String(x.vin || x.id || '').toUpperCase(); };
+// mailOf - v1.7.0: a device's MyToyota e-mail, lower case ('' when none)
+const mailOf = (d) => String(d.getSetting('username') || '').trim().toLowerCase();
+// accountCode - v1.7.0: 10 hex characters from the e-mail (sha256), so one car can be added once per account
+const accountCode = (mail) => crypto.createHash('sha256').update(String(mail).trim().toLowerCase()).digest('hex').slice(0, 10);
 
 class ToyotaCarDriver extends Homey.Driver {                    // the car driver: pairing + flow cards
   // ------------------------------------------------------------------------
@@ -59,6 +72,7 @@ class ToyotaCarDriver extends Homey.Driver {                    // the car drive
     this.failTrigger = this.homey.flow.getDeviceTriggerCard('read_failed');    // failed read
     this.cmdTrigger = this.homey.flow.getDeviceTriggerCard('command_done');    // v1.3: every car command
     this.fuelBelowTrigger = this.homey.flow.getDeviceTriggerCard('fuel_below'); // v1.4.5: fuel level dropped below a limit
+    this.tripTrigger = this.homey.flow.getDeviceTriggerCard('trip_ended');     // v1.7.0: a new trip (setting trips)
     this.fuelBelowTrigger.registerRunListener(async (args, state) => {          // runs for each Flow with this card
       const level = Number(args.level);                                         // the Flow's limit (%)
       return Number.isFinite(level) && state.prev >= level && state.now < level; // crossed downwards this read
@@ -94,6 +108,8 @@ class ToyotaCarDriver extends Homey.Driver {                    // the car drive
       .registerRunListener(async ({ device, minutes }) => device.setReadInterval('interval', minutes));
     this.homey.flow.getActionCard('set_lock_interval')           // v1.6.0 action: device setting "Lock check every"
       .registerRunListener(async ({ device, minutes }) => device.setReadInterval('lock_interval', minutes));
+    this.homey.flow.getActionCard('fresh_data')                  // v1.7.0: WAKES THE CAR - only with allow_wake, command limits apply
+      .registerRunListener(async ({ device }) => { await device.carCommand('fresh_data', {}); return true; });
     this.homey.flow.getActionCard('read_now')                    // action: read the car now (cached, never wakes it)
       .registerRunListener(async ({ device }) => {                // runs one manual read
         const r = await device.manualRead();                     // one read now
@@ -124,6 +140,9 @@ class ToyotaCarDriver extends Homey.Driver {                    // the car drive
         throw new Error(e.message);                              // other problems: show the reason
       }
       if (!cars.length) throw new Error(this.homey.__('pair.no_cars')); // account without cars: say so
+      const mine = this.getDevices().filter((d) => mailOf(d) === username.toLowerCase()).map(vinOf); // v1.7.0: cars this account already has
+      cars = cars.filter((c) => !mine.includes(String(c.vin).toUpperCase())); // review: hidden BEFORE any extra login
+      if (!cars.length) throw new Error(this.homey.__('pair.all_added')); // review: every car already added: say so
       return true;                                               // login good -> next page
     });
 
@@ -144,7 +163,7 @@ class ToyotaCarDriver extends Homey.Driver {                    // the car drive
         const own = owned[i];                                    // this car's own tokens (null = Repair later)
         out.push({
           name: c.name,                                          // nickname / model from the account
-          data: { id: c.vin },                                   // VIN identifies the car
+          data: { id: c.vin + '-' + accountCode(username), vin: c.vin }, // v1.7.0: VIN + account code: one car on two accounts = two devices
           settings: { username, vin: c.vin },                    // v1.5.0: no password (shown only; Repair changes it)
           store: own ? { pairTokens: own } : {},                 // no tokens = the device asks for Repair
         });
@@ -184,10 +203,14 @@ class ToyotaCarDriver extends Homey.Driver {                    // the car drive
         throw new Error(e.message);                              // other problems: show the reason
       }
       const vins = cars.map((c) => String(c.vin || '').toUpperCase()); // VINs on this account
-      if (!vins.includes(String(device.getData().id).toUpperCase())) throw new Error(this.homey.__('pair.wrong_car')); // car not on it
+      if (!vins.includes(vinOf(device))) throw new Error(this.homey.__('pair.wrong_car')); // car not on it
+      const mails = [mailOf(device), username.toLowerCase()];    // v1.7.0: this car's old and new e-mail
+      const twin = this.getDevices().some((d) => d !== device && vinOf(d) === vinOf(device) && mailOf(d) === mails[1]); // review: that account has this car already
+      if (twin && mails[0] !== mails[1]) throw new Error(this.homey.__('pair.dup_car')); // review: no two devices of one car on one account
       await device.relogged(username, client.tokens());          // this car: the Repair login's tokens
       for (const d of this.getDevices()) {                       // other cars of this app on the same account
-        if (d === device || typeof d.relogged !== 'function' || !vins.includes(String(d.getData().id).toUpperCase())) continue;
+        if (d === device || typeof d.relogged !== 'function' || !vins.includes(vinOf(d))) continue;
+        if (!mails.includes(mailOf(d))) continue;                // v1.7.0: never another person's device of the same car
         const own = await this._ownTokens(username, password);   // its own login (one refresh token per device)
         if (!own.tokens) break;                                  // review: never send the password again after a failure
         await d.relogged(username, own.tokens).catch((e) => this.error('Repair of another car failed:', e.message));

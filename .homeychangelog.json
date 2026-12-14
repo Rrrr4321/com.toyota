@@ -1,4 +1,7 @@
 {
+  "1.7.0": {
+    "en": "One car can now be added on two MyToyota accounts (for example two drivers). New, all off by default: get fresh data from the car (wakes it, you choose), a charging speed estimate, and trips in Flows."
+  },
   "1.6.2": {
     "en": "The diagnostics page under the app settings opens again."
   },

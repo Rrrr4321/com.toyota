@@ -1,7 +1,7 @@
-// Toyota (com.toyota) - drivers/car/device.js - one car, read + car commands - v1.6.1 - 2026-12-14 15:25
+// Toyota (com.toyota) - drivers/car/device.js - one car, read + car commands - v1.7.0 - 2026-12-14 15:30
 // ------------------------------------------------------------------------
 // Key Features:
-// - Target: one Toyota (by VIN) through the MyToyota Europe cloud (lib/toyota.js, read only, never wakes the car).
+// - Target: one Toyota (by VIN) through the MyToyota Europe cloud (lib/toyota.js; reads never wake the car - only commands, and v1.7.0 fresh_data when the user allows it).
 // - Reads every "Read every" minutes (setting, min 15) by its own timer; no flow is needed.
 // - Capabilities: battery %, range, charging yes/no + the car's charging text, odometer, km driven today,
 //   distance from home, at home, pre-heat running, cabin temperature (only while pre-heat runs), pre-heat target,
@@ -145,6 +145,16 @@
 //   setReadInterval, share_position (lat / lon in the last good read only when on), tags data_age_min / latitude /
 //   longitude, diagnostics().
 // - v1.6.1 (14 Dec 2026 15:25, live check on HP23): diagnostics() no longer holds the car name (it held plate + full VIN).
+// - v1.7.0 (14 Dec 2026 15:30, Rene "fix it anyway, the user is aware and chooses"; all three OFF by default):
+//   command fresh_data (setting allow_wake: asks the car for a new report = WAKES THE CAR, same daily / gap / battery
+//   limits as the other commands, then one read 30 s later); charging speed estimate (_chargeRate: %/h from two of
+//   the car's own reports while charging, kW when the setting battery_kwh is set; Toyota sends no power value);
+//   trips (setting trips: one cached /v1/trips read only after the odometer went up, trigger trip_ended);
+//   _vin (data.vin) for devices of one car on two accounts.
+//   Second-agent review same day: fresh_data has its own 15-min gap and 6/day cap (a Flow loop with gap 0); the read
+//   after it keeps the login guards (_freshRead, one retry when busy); charging speed from whole-% step to step, kW
+//   from the current battery size; trips: tries counted also when the call fails, first run marks now, tripLast saved
+//   after the triggers, a missing time never throws, a 429 only logs; _blockSameLogin compares e-mails in any case.
 // - v1.4.3 (2 Dec 2026 16:30, Rene via POC: App Store review): comments added to every bare line, no code change.
 // - v1.4.2 (1 Dec 2026 16:40, Vahur's button test 16:14 via POC): hazard_off refused by Toyota (HTTP 400
 //   CTP-REMOTE-40006, same for bZ4X users of the HA Toyota integration, pytoyoda/ha_toyota issue 471); the car turned
@@ -225,6 +235,7 @@ const COMMANDS = {
   window_off: { api: 'remote', value: 'power-window-off', secure: false, gate: 'allow_open', confirm: null, name: 'Windows: power-window-off' },  // sends power-window-off to the windows (only with allow_open)
   window_close: { api: 'remote', value: 'power-window-close', secure: true, gate: null, confirm: null, name: 'Close the windows' },  // closes the windows (securing command)
   charge_now: { api: 'charge', value: 'CHARGE_NOW', secure: false, gate: 'allow_charge', confirm: 'charging', name: 'Charge now' },  // starts charging now (only with allow_charge); confirmed by the charging report
+  fresh_data: { api: 'fresh', value: 'REALTIME', secure: false, gate: 'allow_wake', confirm: null, name: 'Get fresh data from the car' },  // v1.7.0: asks the car for a new report (WAKES IT; only with allow_wake); read 30 s later
   charge_timer: { api: 'charge', value: 'RESERVE_CHARGE', secure: false, gate: 'allow_charge', confirm: null, name: "Set the car's next charge" },  // sets the car's next charge time from opts.reservation (only with allow_charge)
 };
 // CMD - target: command limits (v1.3); the user's own limits are device settings, these are their defaults / ranges
@@ -259,7 +270,18 @@ const RETIRED_CAPS = ['toyota_btn_hazard_off'];
 // BTN - target: device-page buttons: waitMs = how long a press waits for the answer before it returns (the result
 // still lands in "Last command"); temp = setting button_preheat_temp range / default (°C)
 const BTN = { waitMs: 8000, tempDflt: 21, busyS: 6 };          // busyS: a press waits at most this for a running read (review: refusals still show on the press)
+// FRESH - target: command fresh_data (v1.7.0): the read after the car was asked for a new report
+const FRESH = { readAfterMs: 30000,        // pytoyoda waits up to 25 s for the new report; we read once after 30 s
+  gapMs: 15 * 60000,                        // review: at most one request per 15 min, whatever cmd_gap_min says (a Flow loop)
+  daily: 6,                                 // review: at most 6 requests per local day (also inside cmd_daily_max)
+  busyRetryMs: 10000 };                     // review: a read was running at the 30 s mark -> try once more 10 s later
+// RATE - target: charging speed estimate (v1.7.0), from two of the car's own reports while charging
+const RATE = { minH: 10 / 60,              // at least 10 min between the two reports (battery % is a whole number)
+  maxH: 3,                                 // a base older than 3 h is replaced (charging paused / restarted)
+  caps: ['toyota_charge_rate', 'toyota_charge_kw'] }; // added on the first estimate (kW only with battery_kwh)
 // NEW_CAPS - target: capabilities added after 1.0 - added to older devices at start (v1.1)
+// TRIPS - target: trips read (v1.7.0): only after the odometer went up; a trip may reach Toyota a little later
+const TRIPS = { minKm: 0.2, tries: 3, limit: 5, maxFire: 3 }; // km rise that counts, reads to find it, trips per read, triggers per read
 const NEW_CAPS = ['toyota_locked', 'toyota_open', 'ev_charging_state', 'alarm_battery', 'toyota_last_command'] // v1.4: + Homey EV state, low battery, last command
   .concat(BUTTONS.map((k) => 'toyota_btn_' + k));                // v1.4.1: device-page buttons
 // FUEL_CAPS - target: capabilities of a car with a fuel tank (v1.4.5) -> the read field that must be present before
@@ -322,8 +344,9 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
     if (this.firstTimer) this.homey.clearTimeout(this.firstTimer);  // stop the first-read timer
     if (this.tickTimer) this.homey.clearInterval(this.tickTimer);  // stop the every-minute tick
     if (this.settingsTimer) this.homey.clearTimeout(this.settingsTimer);  // stop the after-settings read timer
+    if (this.freshTimer) this.homey.clearTimeout(this.freshTimer);  // v1.7.0: stop the read after a fresh-data request
     Object.keys(this.offTimers || {}).forEach((k) => this._clearOff(k)); // v1.3 (the store keeps autoOff for the next start)
-    this.firstTimer = null; this.tickTimer = null; this.settingsTimer = null;
+    this.firstTimer = null; this.tickTimer = null; this.settingsTimer = null; this.freshTimer = null;
   }
 
   // ------------------------------------------------------------------------
@@ -556,13 +579,14 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
       await this._set('triedAt', Date.now());                    // time of this try (interval and action gap count from here)
       const same = this._get('tokensKey', null) === key;         // stored tokens belong to this login
       const client = createToyota({ username: String(this.getSetting('username') || '').trim(),
-        password: this._pw(), vin: this.getData().id,              // v1.5.0 review: no password once moved to tokens; + this car's VIN
+        password: this._pw(), vin: this._vin(),              // v1.5.0 review: no password once moved to tokens; + this car's VIN
         tokens: same ? this._get('tokens', null) : null, request: this.request }); // request = desk-test fake
       try {
         const r = await client.readElectric();                   // GET car list + electric status (+ 3 cached reads)
         out = { ok: true, at, batteryPct: r.batteryPct, rangeKm: r.rangeKm, chargingStatus: r.chargingStatus,
           remainingMin: r.remainingMin, carAt: r.carAt, electric: r.electric !== false }; // v1.3: electric false = hybrid
         Object.assign(out, this._carStats(r, this._get('good', null))); // odometer, km today, home, pre-heat
+        Object.assign(out, await this._chargeRate(r, this._get('good', null))); // v1.7.0: charging speed estimate
         out.readStatus = '✓ ' + this._hhmm(Date.now());          // capability "Last read" (same style as the private courier app)
         out.extraErrors = r.extraErrors || [];                   // diagnosis (paths + codes only)
         if (r.doorsSupported === true || r.doorsSupported === false) await this._set('noDoors', !r.doorsSupported); // v1.1.1
@@ -585,6 +609,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
         await this._show(out);                                   // capabilities
         this._fire(out, true);                                   // trigger "Car data was read"
         this._fuelBelow(prevFuel, Number.isFinite(r.fuelPct) ? r.fuelPct : null); // v1.4.5: "The fuel level dropped below"
+        await this._trips(client, prevGood, out);                // v1.7.0: trips (only when switched on and the car drove)
       } finally {
         if (gen === this.loginGen) {                             // v1.5.0: a Repair during this read keeps its own tokens
           await this._set('tokens', client.tokens());            // keep (refreshed) tokens even after a data error
@@ -671,7 +696,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
     try {
       await this._set('quickAt', Date.now());                    // time of this check (also counts when it fails)
       const client = createToyota({ username: String(this.getSetting('username') || '').trim(),  // MyToyota client with the stored tokens
-        password: this._pw(), vin: this.getData().id,              // v1.5.0 review: no password once moved to tokens; + this car's VIN
+        password: this._pw(), vin: this._vin(),              // v1.5.0 review: no password once moved to tokens; + this car's VIN
         tokens: this._get('tokens', null), request: this.request }); // request = desk-test fake
       try {
         const r = await client.readDoors({ doors: !this._get('noDoors', false) }); // 1-2 GETs (+ renewal), never a login
@@ -821,7 +846,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
         await this._set('phDay', { day: today, starts: starts + 1 });
       }
       client = createToyota({ username: String(this.getSetting('username') || '').trim(),  // MyToyota client with the stored tokens
-        password: this._pw(), vin: this.getData().id,              // v1.5.0 review: no password once moved to tokens; + this car's VIN
+        password: this._pw(), vin: this._vin(),              // v1.5.0 review: no password once moved to tokens; + this car's VIN
         tokens: this._get('tokens', null), request: this.request }); // request = desk-test fake
       let r;                                                     // Toyota's answer
       rec.sentMs = Date.now();                                   // v1.4: sent to the cloud
@@ -1008,6 +1033,12 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
       if (this._get('tokensKey', null) !== lkey) throw this._local(this._t('ph.nologin'));  // stored tokens belong to another login: refuse
       const now = Date.now();                                    // ms (after the wait - review B1)
       const today = this._day(now);                              // local date
+      if (c.api === 'fresh') {                                   // review (1.7.0): fixed limits of its own for the wake request
+        const since = now - Number(this._get('freshAt', 0));     // ms since the last fresh-data request
+        if (since >= 0 && since < FRESH.gapMs) throw this._local(this._t('cmd.freshgap', { cmd: label, min: FRESH.gapMs / 60000 }));
+        const fd = this._get('freshDay', null);                  // { day, n } fresh-data requests today
+        if (fd && fd.day === today && Number(fd.n) >= FRESH.daily) throw this._local(this._t('cmd.freshdaily', { cmd: label, max: FRESH.daily }));
+      }
       if (c.secure) {
         const gapS = this._secGapS();                            // setting (seconds)
         const since = now - Number(this._get('secAt', 0));       // ms since the last lock / off / pre-heat stop
@@ -1032,15 +1063,21 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
         if (Number.isFinite(pct) && pct < minPct && !this._isCharging(g.chargingStatus)) throw this._local(this._t('cmd.battery', { pct: Math.round(pct), min: minPct }));
         await this._set('cmdAt', now);                           // counted before sending (a time-out still counts)
         await this._set('cmdDay', { day: today, n: (d && d.day === today ? Number(d.n) || 0 : 0) + 1 });
+        if (c.api === 'fresh') {                                 // counted before sending (a time-out still counts)
+          const fd = this._get('freshDay', null);                // { day, n }
+          await this._set('freshAt', now);                       // time of this request
+          await this._set('freshDay', { day: today, n: (fd && fd.day === today ? Number(fd.n) || 0 : 0) + 1 }); // one more today
+        }
       }
       client = createToyota({ username: String(this.getSetting('username') || '').trim(),  // MyToyota client with the stored tokens
-        password: this._pw(), vin: this.getData().id,              // v1.5.0 review: no password once moved to tokens; + this car's VIN
+        password: this._pw(), vin: this._vin(),              // v1.5.0 review: no password once moved to tokens; + this car's VIN
         tokens: this._get('tokens', null), request: this.request }); // request = desk-test fake
       const sentAt = Date.now();                                 // send time (confirmation must be newer)
       rec.sentMs = sentAt;                                       // v1.4: sent to the cloud
       try {
         let ans;                                                 // v1.4: Toyota's answer { returnCode, requestNo }
         if (c.api === 'charge') ans = await client.charge(c.value, opts.reservation);
+        else if (c.api === 'fresh') ans = await client.freshData(); // v1.7.0: new report (WAKES THE CAR)
         else ans = await client.remote(c.value);                 // ONE command (wakes the car)
         this._recAnswer(rec, ans, null);                         // v1.4: accepted + code
       } catch (e) {
@@ -1052,6 +1089,11 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
         throw x;
       }
       this.log('Toyota command ' + c.value + ' accepted');       // app log: accepted
+      if (c.api === 'fresh') {                                   // v1.7.0: read the new report in 30 s
+        if (this.freshTimer) this.homey.clearTimeout(this.freshTimer); // an older pending fresh read is replaced
+        this.freshTimer = this.homey.setTimeout(() => this._freshRead(true), this.freshWaitMs || FRESH.readAfterMs); // freshWaitMs = desk tests only
+        return this._t('cmd.fresh');                             // "asked; the app reads it in 30 s"
+      }
       await this._set('quickAt', 0);                             // next tick reads the result too
       const g = this._get('good', null);                         // review S6: does this car report a lock state at all?
       const lockKnown = g && (g.locked === true || g.locked === false);
@@ -1223,6 +1265,111 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
     return true;
   }
 
+  // _freshRead - v1.7.0 review: the read after a fresh-data request, with maybeRead's login guards; a running read
+  // or check = one more try 10 s later (retry false = last try). Never throws.
+  _freshRead(retry) {
+    this.freshTimer = null;                                      // this timer has fired
+    try {
+      if (this.settingsChanging || !this._hasLogin()) return;    // login being changed / none: the normal timer reads later
+      const block = this._get('block', null);                    // refused login fingerprint
+      if (block && block === this._loginKey()) return;           // blocked login: never
+      if (Date.now() < Number(this._get('deniedUntil', 0))) return; // in the 12 h wait: no read
+      if (this.busy) {                                           // a read or check is running
+        if (retry) this.freshTimer = this.homey.setTimeout(() => this._freshRead(false), FRESH.busyRetryMs); // one more try
+        else this.log('Toyota fresh read skipped: busy (the next normal read shows the new report)'); // app log
+        return;
+      }
+      this.read('fresh').catch(() => {});                        // one read of the new report
+    } catch (e) { this.error('Toyota fresh read not started:', e.message); } // log only
+  }
+
+  // ------------------------------------------------------------------------
+  // _chargeRate - v1.7.0: charging speed ESTIMATE from two of the car's own reports while charging (Toyota sends no
+  // power value). Base { pct, at } in store rateBase; it moves only when the battery % went up, so the speed is the
+  // average since the last whole-% step. kW = %/h x battery_kwh / 100 (setting, 0 = no kW). Not charging = null.
+  // Adds the capability on its first value (electric cars only). Never throws.
+  // ------------------------------------------------------------------------
+  async _chargeRate(r, prev) {
+    const p = prev || {};                                        // previous good read
+    const out = { chargePctH: null, chargeKw: null };            // not charging / unknown
+    try {
+      const pct = Number(r.batteryPct);                          // battery % now
+      const at = Date.parse(r.carAt || '');                      // the car's own report time
+      if (!this._isCharging(r.chargingStatus) || !Number.isFinite(pct) || !Number.isFinite(at)) {
+        if (this._get('rateBase', null)) await this._set('rateBase', null); // not charging: start again next time
+        return out;
+      }
+      const kwh = Number(this.getSetting('battery_kwh')) || 0;   // usable battery size (kWh), 0 = not set
+      const kwOf = (x) => (kwh > 0 && Number.isFinite(x) ? Math.round(((x * kwh) / 100) * 10) / 10 : null); // %/h -> kW, 1 decimal (review: current setting)
+      out.chargePctH = Number.isFinite(p.chargePctH) ? p.chargePctH : null; // keep the last estimate until a new step
+      out.chargeKw = kwOf(out.chargePctH);                       // kW of the kept estimate, with the current battery size
+      const base = this._get('rateBase', null);                  // { pct, at } of an earlier report while charging
+      const h = base ? (at - Number(base.at)) / 3600000 : NaN;    // hours between the two reports
+      if (!base || !Number.isFinite(h) || h < 0 || h > RATE.maxH || pct < Number(base.pct)) {
+        await this._set('rateBase', { pct, at, stepped: false }); // first report while charging (or a stale / odd base)
+        return out;
+      }
+      if (pct === Number(base.pct)) return out;                  // no whole-% step yet
+      if (!base.stepped) {                                       // review: the first step only marks the start (the base was
+        await this._set('rateBase', { pct, at, stepped: true }); // taken somewhere inside a %, so its time is not a step time)
+        return out;
+      }
+      if (h < RATE.minH) return out;                             // too close for a usable estimate
+      const pctH = Math.round(((pct - Number(base.pct)) / h) * 10) / 10; // %/h between two whole-% steps, 1 decimal
+      out.chargePctH = pctH;                                     // new estimate
+      out.chargeKw = kwOf(pctH);                                 // and in kW (null without a battery size)
+      await this._set('rateBase', { pct, at, stepped: true });   // next estimate from this step on
+      for (const cap of RATE.caps) {                              // capability on its first value
+        if (this.hasCapability(cap) || (cap === 'toyota_charge_kw' && out.chargeKw === null)) continue;
+        await this.addCapability(cap).catch((e) => this.error('addCapability', cap, e.message));
+      }
+    } catch (e) {
+      this.error('Toyota charging speed not computed:', e.message); // log only
+    }
+    return out;
+  }
+
+  // ------------------------------------------------------------------------
+  // _trips - v1.7.0 (setting "trips", off by default): after the odometer went up, ONE cached /v1/trips read per normal
+  // read (at most TRIPS.tries reads, the trip can reach Toyota later); new trips fire "A trip ended" (oldest first,
+  // at most TRIPS.maxFire). The first read after switching on only notes the newest trip. Never throws; no positions.
+  // ------------------------------------------------------------------------
+  async _trips(client, prev, now) {
+    try {
+      if (this.getSetting('trips') !== true) return;             // off: no call
+      const up = prev && Number.isFinite(prev.odometerKm) && Number.isFinite(now.odometerKm) && now.odometerKm - prev.odometerKm >= TRIPS.minKm;
+      let left = Number(this._get('tripTries', 0)) || 0;         // reads left to find the new trip
+      const seen = this._get('tripLast', null);                  // end time of the newest trip already handled
+      if (up) left = TRIPS.tries;                                // drove: look (again)
+      if (left <= 0 && seen) return;                             // nothing to look for
+      await this._set('tripTries', Math.max(0, left - 1));       // review: one try used now (also when the call fails)
+      if (!seen) await this._set('tripLast', new Date().toISOString()); // review: first run marks now, so no call every read
+      const toDay = this._day(Date.now());                       // local date today
+      const fromDay = this._day(Date.now() - 86400000);          // and yesterday (a trip over midnight)
+      const list = await client.readTrips(fromDay, toDay, TRIPS.limit); // newest first
+      const ends = (t) => Date.parse(t.endAt || '');             // trip end ms
+      const fresh = seen ? list.filter((t) => ends(t) > Date.parse(seen)) : []; // first run: note only
+      const newest = list.reduce((m, t) => (Number.isFinite(ends(t)) && (!m || ends(t) > Date.parse(m)) ? t.endAt : m), seen); // newest end time seen
+      const hm = (ms) => (Number.isFinite(ms) ? this._hhmm(ms) : ''); // review: a missing time = '' (never throws)
+      const n = (v, d) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? 0 : Math.round(Number(v) * 10 ** d) / 10 ** d); // token number
+      for (const t of fresh.slice(0, TRIPS.maxFire).reverse()) {  // oldest first
+        const tokens = { distance_km: n(t.km, 1), duration_min: n(t.min, 0), avg_kmh: n(t.avgKmh, 0), max_kmh: n(t.maxKmh, 0),
+          fuel_l100: n(t.fuelL100, 1), ev_pct: n(t.evPct, 0), score: n(t.score, 0),
+          started: hm(Date.parse(t.startAt || '')), ended: hm(ends(t)) }; // local HH:MM
+        if (this.driver.tripTrigger) this.driver.tripTrigger.trigger(this, tokens).catch((e) => this.error('trip trigger', e.message)); // "A trip ended"
+      }
+      if (seen && newest && newest !== seen) await this._set('tripLast', newest); // review: saved after the triggers ran
+      else if (!seen && newest) await this._set('tripLast', newest); // first run: the newest trip is only noted
+      if (fresh.length) await this._set('tripTries', 0);         // found: stop looking
+      if (fresh.length) this.log('Toyota trips: ' + fresh.length + ' new');
+    } catch (e) {
+      this.error('Toyota trips not read:', e.code || '', e.message); // log only; at most TRIPS.tries per drive (review: no warning)
+    }
+  }
+
+  // _vin - v1.7.0: this car's VIN (data.vin since 1.7.0; older devices: data.id is the VIN)
+  _vin() { const x = this.getData() || {}; return String(x.vin || x.id || ''); }
+
   // ------------------------------------------------------------------------
   // diagnostics - v1.6.0: one car's state for the app's diagnostics page. No e-mail, password, tokens or position;
   // the VIN only as its last 6 characters. Never throws.
@@ -1232,7 +1379,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
       const last = this._get('last', {}) || {};                  // last try
       const good = this._get('good', null);                      // last good read
       const t = this._get('tokens', null);                       // only end times are shown
-      const vin = String(this.getData().id || '');               // VIN (shortened below)
+      const vin = this._vin();                                   // VIN (shortened below)
       const iso = (ms) => (Number.isFinite(Number(ms)) && Number(ms) > 0 ? new Date(Number(ms)).toISOString() : null); // ms -> ISO or null
       return {
         vin: '...' + vin.slice(-6),                              // VIN end only (v1.6.1: no car name - it often holds plate + VIN)
@@ -1266,12 +1413,12 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
   // ------------------------------------------------------------------------
   _blockSameLogin() {
     try {                                                        // never throws
-      const u = String(this.getSetting('username') || '').trim(); // refused e-mail
+      const u = String(this.getSetting('username') || '').trim().toLowerCase(); // refused e-mail (v1.7.0: any case)
       const p = String(this.getSetting('password') || '');        // refused password
       for (const d of this.driver.getDevices()) {
         if (d === this || typeof d._loginKey !== 'function') continue;  // skip this device and non-car devices
         // another login: skip
-        if (String(d.getSetting('username') || '').trim() !== u || String(d.getSetting('password') || '') !== p) continue;
+        if (String(d.getSetting('username') || '').trim().toLowerCase() !== u || String(d.getSetting('password') || '') !== p) continue;
         d.setStoreValue('block', d._loginKey()).catch(() => {}); // its own fingerprint of the same login
         d.setWarning(d._t('warn.login')).catch(() => {});
       }
@@ -1472,6 +1619,8 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
       toyota_fuel: n(g.fuelPct, 0),                              // v1.4.5: fuel % (only on a car with a fuel tank)
       toyota_fuel_range: n(g.fuelRangeKm, 0),                    // v1.4.5: km on fuel
       toyota_warnings: n(g.warnCount, 0),                        // v1.4.5: warning lights on
+      toyota_charge_rate: n(g.chargePctH, 1),                    // v1.7.0: %/h estimate (null = not charging / not known yet)
+      toyota_charge_kw: n(g.chargeKw, 1),                        // v1.7.0: kW estimate (needs battery_kwh)
       toyota_car_reported: this._when(g.carAt),                  // "29 Nov 21:40"
       toyota_read_status: String(g.readStatus || ''),            // "✓ HH:MM"
     };
@@ -1509,6 +1658,8 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
         data_age_min: n(this._ageMin(g.carAt), 0),               // v1.6.0: minutes since the car's report (0 = unknown)
         latitude: this.getSetting('share_position') === true ? n(g.lat, 5) : 0, // v1.6.0: only when shared, else 0
         longitude: this.getSetting('share_position') === true ? n(g.lon, 5) : 0,
+        charge_rate_pct_h: n(g.chargePctH, 1),                   // v1.7.0: charging speed estimate %/h (0 = unknown)
+        charge_kw: n(g.chargeKw, 1),                             // v1.7.0: charging speed estimate kW (0 = unknown / no battery size)
       };
       // fire "Car data was read" with these tokens
       if (this.driver.readTrigger) this.driver.readTrigger.trigger(this, tokens).catch((e) => this.error('Toyota trigger failed:', e.message));

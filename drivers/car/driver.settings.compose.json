@@ -84,6 +84,33 @@
         }
       },
       {
+        "id": "trips",
+        "type": "checkbox",
+        "label": {
+          "en": "Trips in Flows"
+        },
+        "value": false,
+        "hint": {
+          "en": "Off by default. When on, the app reads the car's trips from Toyota after the car has driven (one extra read, it does not wake the car) and runs 'A trip ended' for each new trip: distance, time, speed, fuel use, share on electricity and driving score. No route or position."
+        }
+      },
+      {
+        "id": "battery_kwh",
+        "type": "number",
+        "label": {
+          "en": "Battery size for the charging estimate"
+        },
+        "value": 0,
+        "min": 0,
+        "max": 200,
+        "units": {
+          "en": "kWh"
+        },
+        "hint": {
+          "en": "Toyota does not send the charging power. The app estimates the charging speed in % per hour from the car's own reports while it charges. Enter the usable battery size (for example 71.4 for a bZ4X) to also see an estimate in kW. 0 = no kW estimate."
+        }
+      },
+      {
         "id": "vin",
         "type": "label",
         "label": {
@@ -392,6 +419,17 @@
         "value": false,
         "hint": {
           "en": "'Charge now' and the car's next charge time. These can conflict with a smart charger or another app that controls charging."
+        }
+      },
+      {
+        "id": "allow_wake",
+        "type": "checkbox",
+        "label": {
+          "en": "Allow waking the car for fresh data"
+        },
+        "value": false,
+        "hint": {
+          "en": "Off by default. Normally the app only reads what the car last sent by itself, which never wakes it. When on, the Flow card 'Get fresh data from the car' asks the car to send a new report now. That WAKES THE CAR and costs its 12 V battery, like any command, and counts toward the command limits above. Use it sparingly, for example once before you leave."
         }
       },
       {

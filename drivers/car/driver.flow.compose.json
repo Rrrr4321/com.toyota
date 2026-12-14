@@ -184,6 +184,22 @@
             "en": "Longitude"
           },
           "example": 5.1
+        },
+        {
+          "name": "charge_rate_pct_h",
+          "type": "number",
+          "title": {
+            "en": "Charging speed estimate (%/h, 0 = unknown)"
+          },
+          "example": 11.5
+        },
+        {
+          "name": "charge_kw",
+          "type": "number",
+          "title": {
+            "en": "Charging power estimate (kW, 0 = unknown)"
+          },
+          "example": 8.2
         }
       ]
     },
@@ -443,6 +459,89 @@
             "en": "Warning lights"
           },
           "example": 1
+        }
+      ]
+    },
+    {
+      "id": "trip_ended",
+      "title": {
+        "en": "A trip ended"
+      },
+      "hint": {
+        "en": "Only when 'Trips in Flows' is on in the device settings. Runs once for each new trip Toyota has, shortly after the car has driven (it can take one or two reads). No route or position."
+      },
+      "tokens": [
+        {
+          "name": "distance_km",
+          "type": "number",
+          "title": {
+            "en": "Distance (km)"
+          },
+          "example": 15.2
+        },
+        {
+          "name": "duration_min",
+          "type": "number",
+          "title": {
+            "en": "Duration (min)"
+          },
+          "example": 14
+        },
+        {
+          "name": "avg_kmh",
+          "type": "number",
+          "title": {
+            "en": "Average speed (km/h)"
+          },
+          "example": 65
+        },
+        {
+          "name": "max_kmh",
+          "type": "number",
+          "title": {
+            "en": "Top speed (km/h, 0 = not sent)"
+          },
+          "example": 110
+        },
+        {
+          "name": "fuel_l100",
+          "type": "number",
+          "title": {
+            "en": "Fuel use (l/100 km, hybrids)"
+          },
+          "example": 4.8
+        },
+        {
+          "name": "ev_pct",
+          "type": "number",
+          "title": {
+            "en": "Share on electricity (%)"
+          },
+          "example": 87
+        },
+        {
+          "name": "score",
+          "type": "number",
+          "title": {
+            "en": "Driving score"
+          },
+          "example": 65
+        },
+        {
+          "name": "started",
+          "type": "string",
+          "title": {
+            "en": "Started (HH:MM)"
+          },
+          "example": "08:05"
+        },
+        {
+          "name": "ended",
+          "type": "string",
+          "title": {
+            "en": "Ended (HH:MM)"
+          },
+          "example": "08:19"
         }
       ]
     }
@@ -779,6 +878,15 @@
           }
         }
       ]
+    },
+    {
+      "id": "fresh_data",
+      "title": {
+        "en": "Get fresh data from the car (wakes it)"
+      },
+      "hint": {
+        "en": "Asks the car to send a new report now and reads it 30 seconds later. This WAKES THE CAR and costs its 12 V battery. Only works when 'Allow waking the car for fresh data' is on (off by default) and counts toward the command limits in the device settings. Never use it in a loop."
+      }
     },
     {
       "id": "read_now",
