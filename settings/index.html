@@ -1,13 +1,17 @@
 <!DOCTYPE html>
-<!-- Toyota (com.toyota) - settings/index.html - app diagnostics page - v1.6.0 - 2026-12-14 15:00 -->
+<!-- Toyota (com.toyota) - settings/index.html - app diagnostics page - v1.6.2 - 2026-12-14 14:35 -->
 <!-- Key Features: the app's settings page (Homey app > Toyota > Configure). Read only: shows each car's state from
      GET /diagnostics (api.js -> app.getDiagnostics -> device.diagnostics): last read, login state, waits, settings,
      newest 5 commands. No e-mail, password, tokens or position are in it, so the text can be shared for support. -->
 <!-- Arguments: none (Homey injects the Homey object and calls onHomeyReady). -->
-<!-- Version Review: v1.6.0 (14 Dec 2026 15:00, Rene "do all" after the forum study of other car apps): first version. -->
+<!-- Version Review: v1.6.0 (14 Dec 2026 15:00, Rene "do all" after the forum study of other car apps): first version.
+     v1.6.2 (14 Dec 2026 14:35, Rene on HP23: page kept spinning): + /homey.js script (without it Homey never calls
+     onHomeyReady, so the page never says ready); car title from "car" (1.6.1 dropped the name). -->
 <!-- User Config: none -->
 <html>
 <head>
+  <!-- Homey settings helper: gives the Homey object and calls onHomeyReady (required) -->
+  <script type="text/javascript" src="/homey.js" data-origin="settings"></script>
   <style>
     /* page layout - target: Homey app settings view */
     body { font-family: -apple-system, Roboto, sans-serif; }
@@ -36,7 +40,7 @@
       const cars = (d && d.cars) || [];                                    // cars of this app
       document.getElementById('cars').innerHTML = cars.length ? cars.map((c) => {
         const lt = c.lastTry || {}; const lg = c.login || {}; const w = c.waits || {}; // parts of one car
-        return '<div class="car"><h2>' + esc(c.name) + ' <small>' + esc(c.vin) + '</small></h2>'
+        return '<div class="car"><h2>' + esc(c.car) + ' <small>' + esc(c.vin) + '</small></h2>'
           + '<div class="row' + (lt.ok ? '' : ' bad') + '">Last read: ' + (lt.ok ? 'OK' : 'failed') + ' at ' + esc(lt.at)
           + (lt.ok ? '' : ' - ' + esc(lt.code) + ': ' + esc(lt.error)) + '</div>'
           + '<div class="row">Car last reported: ' + esc(c.carReported) + ' (' + esc(c.dataAgeMin) + ' min ago)</div>'

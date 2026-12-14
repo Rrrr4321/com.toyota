@@ -1,4 +1,7 @@
 {
+  "1.6.2": {
+    "en": "The diagnostics page under the app settings opens again."
+  },
   "1.6.1": {
     "en": "The diagnostics page shows cars as car 1, car 2 instead of their names, because a name can hold the plate or VIN."
   },
