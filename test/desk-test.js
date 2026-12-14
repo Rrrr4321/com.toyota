@@ -125,8 +125,8 @@ async function request(o) {
   if (u.pathname === '/v2/vehicle/guid') return { status: 200, headers: {}, text: JSON.stringify({ payload: [{ vin: 'VIN1', nickName: 'Silver', modelName: 'bZ4X', evVehicle: true }, { vin: 'VIN2', modelName: 'C-HR+', evVehicle: cloud.hybrid2 ? false : undefined, extendedCapabilities: { vehicleStatus: !cloud.noStatusCar } }] }) };
   if (u.pathname === '/v1/vehicle/electric/status') {
     if (cloud.dataStatus !== 200) return { status: cloud.dataStatus, headers: {}, text: '{}' };
-    return { status: 200, headers: {}, text: JSON.stringify({ payload: { batteryLevel: o.headers.vin === 'VIN2' ? 40 : (cloud.batt || 64), // v1.7.0 cloud.batt
-      evRange: { value: 280, unit: 'km' }, chargingStatus: cloud.charging, remainingChargeTime: 80, lastUpdateTimestamp: cloud.elAt } }) };
+    return { status: 200, headers: {}, text: JSON.stringify({ payload: { batteryLevel: cloud.halfReport ? undefined : (o.headers.vin === 'VIN2' ? 40 : (cloud.batt || 64)), // v1.7.0 cloud.batt; v1.7.1 halfReport
+      evRange: cloud.halfReport ? undefined : { value: 280, unit: 'km' }, chargingStatus: cloud.charging, remainingChargeTime: 80, lastUpdateTimestamp: cloud.elAt } }) };
   }
   if (u.pathname === '/v3/telemetry') return { status: 200, headers: {}, text: JSON.stringify({ payload: { odometer: { value: cloud.odo, unit: 'km' }, timestamp: '2026-11-28T20:00:00Z',
     ...(o.headers.vin === 'VIN2' && cloud.fuel !== null ? { fuelLevel: cloud.fuel } : {}),           // v1.4.5: fuel % (hybrid only)
@@ -214,7 +214,7 @@ async function makeDevice(homey, driver, paired) {
   const good = await h.login({ username: ' user@example.com ', password: 'pw1' });
   const list = await h.list_devices();
   check('1 login ok', () => assert.strictEqual(good, true));
-  check('1 two cars, names, VIN as id', () => { assert.strictEqual(list.length, 2); assert.strictEqual(list[0].name, 'Silver'); assert.strictEqual(list[1].name, 'C-HR+'); assert.ok(/^VIN2-[0-9a-f]{10}$/.test(list[1].data.id), list[1].data.id); assert.strictEqual(list[1].data.vin, 'VIN2'); }); // v1.7.0 VIN + account code
+  check('1 two cars, names, VIN as id', () => { assert.strictEqual(list.length, 2); assert.strictEqual(list[0].name, 'Silver'); assert.strictEqual(list[1].name, 'C-HR+'); assert.ok(/^VIN2-[0-9a-f]{10}-[0-9a-f]{6}$/.test(list[1].data.id), list[1].data.id); assert.strictEqual(list[1].data.vin, 'VIN2'); }); // v1.7.0 VIN + account code
   check('1 settings carry the e-mail (trimmed), never the password (v1.5.0)', () => { assert.strictEqual(list[0].settings.username, 'user@example.com'); assert.ok(!('password' in list[0].settings)); assert.ok(!JSON.stringify(list).includes('pw1')); });
   check('1 pairing tokens handed over', () => assert.strictEqual(list[0].store.pairTokens.accessToken, 'A'));
   check('1 v1.5.0: second car its OWN pairing tokens (review: never a shared refresh token)', () => { assert.ok(list[1].store.pairTokens.refreshToken); assert.notStrictEqual(list[1].store.pairTokens.refreshToken, list[0].store.pairTokens.refreshToken); });
@@ -1068,6 +1068,25 @@ async function makeDevice(homey, driver, paired) {
     assert.ok(/^\d\d:\d\d$/.test(tr27.ended)); assert.ok(!JSON.stringify(tr27).includes('52.1')); assert.ok(/summary=False/.test(cloud.tripUrl)); });
   F27.store.triedAt = 0; await F27.d.read('test');
   check('27l same trip never fires twice', () => assert.strictEqual(homey.fired.trip_ended.length - tf0, 1));
+  // 27m v1.7.1 (live 14 Dec): a half-filled report (no battery %, no range) keeps the last known values, read OK
+  const g27 = F27.store.good; cloud.halfReport = true; F27.store.triedAt = 0; const r27m = await F27.d.read('test'); cloud.halfReport = false;
+  check('27m half-filled report: read OK, last known battery % and range kept', () => { assert.strictEqual(r27m.ok, true, r27m.error); assert.strictEqual(F27.store.good.batteryPct, g27.batteryPct); assert.strictEqual(F27.store.good.rangeKm, g27.rangeKm); assert.ok(Number.isFinite(F27.caps.measure_battery)); });
+  // 27n v1.7.1 review: the fresh-data limit counts per CAR (a second device of the same car on another account)
+  const T27 = await makeDevice(homey, driver, { data: { id: 'VIN1-abc', vin: 'VIN1' }, settings: { username: 'other@example.com', vin: 'VIN1', allow_wake: true }, store: { loginId: 'z' } });
+  T27.store.tokens = { ...A.store.tokens }; T27.store.tokensKey = T27.d._loginKey(); T27.store.triedAt = 0; await T27.d.read('test');
+  F27.store.freshAt = Date.now() - 60000; F27.store.freshDay = { day: F27.d._day(Date.now()), n: 1 }; const rt27n = cloud.realtime;
+  let e27n = null; try { await T27.d.carCommand('fresh_data', {}); } catch (x) { e27n = x; }
+  check('27n other device of the same car: refused within 15 min of the first device\'s request', () => { assert.ok(e27n); assert.strictEqual(cloud.realtime, rt27n); });
+  F27.store.freshAt = 0; F27.store.freshDay = { day: F27.d._day(Date.now()), n: 6 }; let e27n2 = null; try { await T27.d.carCommand('fresh_data', {}); } catch (x) { e27n2 = x; }
+  check('27n2 6 requests today on the car (other device): refused', () => { assert.ok(e27n2 && /6/.test(e27n2.message)); assert.strictEqual(cloud.realtime, rt27n); });
+  ALL.splice(ALL.indexOf(T27.d), 1);
+  // 27o v1.7.1 review: a half-filled report while charging keeps the estimate and its base
+  F27.store.good = { ...F27.store.good, chargePctH: 9.5 }; F27.store.rateBase = { pct: 60, at: Date.now() - 600000, stepped: true }; const base27 = JSON.stringify(F27.store.rateBase);
+  cloud.charging = 'charging'; cloud.halfReport = true; F27.store.triedAt = 0; await F27.d.read('test'); cloud.halfReport = false; cloud.charging = 'none';
+  check('27o half-filled report while charging: estimate 9.5 %/h kept, base unchanged', () => { assert.strictEqual(F27.store.good.chargePctH, 9.5); assert.strictEqual(JSON.stringify(F27.store.rateBase), base27); });
+  // 27p v1.7.1 review: switching trips on again starts fresh
+  F27.store.tripLast = '2026-01-01T00:00:00Z'; F27.store.tripTries = 2; await F27.d.onSettings({ newSettings: { trips: true }, changedKeys: ['trips'] });
+  check('27p trips switched again: no old trip state', () => { assert.strictEqual(F27.store.tripLast, null); assert.strictEqual(F27.store.tripTries, 0); });
   cloud.odo = odo27; F27.settings.trips = false; ALL.splice(ALL.indexOf(F27.d), 1);
 
   // 25 - v1.6.0 forum wishes: data age, position, read interval actions, diagnostics, widget
@@ -1093,13 +1112,13 @@ async function makeDevice(homey, driver, paired) {
   check('25d diagnostics: state shown, no e-mail / password / tokens / full VIN / position', () => { assert.strictEqual(dg.lastTry.ok, true); assert.strictEqual(dg.vin, '...' + 'VIN1'.slice(-6));
     ['user@example.com', 'pw1', S25.store.tokens.accessToken === 'A' ? 'accessToken' : 'x', S25.store.tokens.refreshToken, 'lat', 'lon'].forEach((x) => assert.ok(!dgs.includes('"' + x + '"') && !dgs.includes(x === 'lat' || x === 'lon' ? '"' + x + '":' : x), x)); });
   const App25 = require('../app.js'); const app25 = new App25(); S25.d.getId = () => 'dev-25';
-  app25.homey = { drivers: { getDriver: () => ({ getDevices: () => [S25.d] }) }, manifest: { version: '1.7.0' } };
+  app25.homey = { drivers: { getDriver: () => ({ getDevices: () => [S25.d] }) }, manifest: { version: '1.7.1' } };
   const w1 = await app25.getWidgetCar('dev-25'); const w2 = await app25.getWidgetCar('other');
   app25.homey.drivers.getDriver = () => ({ getDevices: () => [S25.d, N25.d] }); const w3 = await app25.getWidgetCar('other');
   const dAll = await app25.getDiagnostics();
   check('25e widget: chosen car values; unknown id with one car = that car; with two = not found', () => { assert.strictEqual(w1.found, true); assert.strictEqual(w1.battery, S25.caps.measure_battery);
     assert.strictEqual(w2.found, true); assert.strictEqual(w3.found, false); });
-  check('25e app diagnostics: version + both cars', () => { assert.strictEqual(dAll.version, '1.7.0'); assert.strictEqual(dAll.cars.length, 2); assert.strictEqual(dAll.cars[0].car, 'car 1'); assert.ok(!('name' in dAll.cars[0])); });
+  check('25e app diagnostics: version + both cars', () => { assert.strictEqual(dAll.version, '1.7.1'); assert.strictEqual(dAll.cars.length, 2); assert.strictEqual(dAll.cars[0].car, 'car 1'); assert.ok(!('name' in dAll.cars[0])); });
   check('25f manifest: widget car (app devices, one car), preview images, settings page, diagnostics route', () => { const w = manifest.widgets && manifest.widgets.car;
     assert.ok(w); assert.deepStrictEqual(w.devices, { type: 'app', singular: true }); assert.ok(fs.existsSync(path.join(__dirname, '..', 'widgets', 'car', 'preview-light.png')));
     assert.ok(fs.existsSync(path.join(__dirname, '..', 'settings', 'index.html'))); assert.ok(/src="\/homey\.js"/.test(fs.readFileSync(path.join(__dirname, '..', 'settings', 'index.html'), 'utf8'))); assert.deepStrictEqual(manifest.api.getDiagnostics, { method: 'GET', path: '/diagnostics' }); });

@@ -81,7 +81,7 @@
     "nohazardoff": "Toyota has no 'hazard lights off' command - the car switches its hazard lights off by itself after about a minute. Nothing was sent.",
     "offfailed": "__cmd__ could not be sent automatically - check the car's lights.",
     "badtime": "Choose a day and a start time (and an end time for 'with end time').",
-    "fresh": "Fresh data: the car was asked for a new report; the app reads it in 30 seconds.",
+    "fresh": "Fresh data: the car was asked for a new report; the app reads again in 30 seconds (the car can take several minutes).",
     "freshgap": "__cmd__: at most once per __min__ minutes (each request wakes the car).",
     "freshdaily": "__cmd__: at most __max__ times a day (each request wakes the car)."
   },

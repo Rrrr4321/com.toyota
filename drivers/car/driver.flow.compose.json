@@ -885,7 +885,7 @@
         "en": "Get fresh data from the car (wakes it)"
       },
       "hint": {
-        "en": "Asks the car to send a new report now and reads it 30 seconds later. This WAKES THE CAR and costs its 12 V battery. Only works when 'Allow waking the car for fresh data' is on (off by default) and counts toward the command limits in the device settings. Never use it in a loop."
+        "en": "Asks the car to send a new report now. The app reads again after 30 seconds; the car can take several minutes to answer, and the next normal read then picks it up. This WAKES THE CAR and costs its 12 V battery. The car may answer with only its battery %, and the range then stays empty, also in the MyToyota app, until its next full report (in the test about 15 minutes later). Only works when 'Allow waking the car for fresh data' is on (off by default) and counts toward the command limits in the device settings. Never use it in a loop."
       }
     },
     {

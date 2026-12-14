@@ -1,7 +1,8 @@
 {
   "type": "number",
   "title": {
-    "en": "Charging speed (estimate)"
+    "en": "Charging speed (estimate)",
+    "et": "Laadimiskiirus (hinnang)"
   },
   "units": {
     "en": "%/h"

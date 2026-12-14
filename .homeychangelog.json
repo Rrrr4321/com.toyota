@@ -1,4 +1,7 @@
 {
+  "1.7.1": {
+    "en": "Fixes from testing: a car report without battery % or range no longer fails the read; the fresh-data limit counts per car; small fixes for trips and the charging estimate."
+  },
   "1.7.0": {
     "en": "One car can now be added on two MyToyota accounts (for example two drivers). New, all off by default: get fresh data from the car (wakes it, you choose), a charging speed estimate, and trips in Flows."
   },

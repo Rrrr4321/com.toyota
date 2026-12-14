@@ -1,7 +1,8 @@
 {
   "type": "number",
   "title": {
-    "en": "Charging power (estimate)"
+    "en": "Charging power (estimate)",
+    "et": "Laadimisvõimsus (hinnang)"
   },
   "units": {
     "en": "kW"

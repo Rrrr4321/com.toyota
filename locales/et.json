@@ -81,7 +81,7 @@
     "nohazardoff": "Toyotal pole käsku 'ohutuled välja' – auto lülitab ohutuled ise umbes minuti pärast välja. Midagi ei saadetud.",
     "offfailed": "__cmd__ ei õnnestunud automaatselt saata – kontrolli auto tulesid.",
     "badtime": "Vali päev ja algusaeg (ning lõpuaeg valiku 'with end time' puhul).",
-    "fresh": "Värsked andmed: autolt küsiti uut aruannet; rakendus loeb selle 30 sekundi pärast.",
+    "fresh": "Värsked andmed: autolt küsiti uut aruannet; rakendus loeb uuesti 30 sekundi pärast (auto vastus võib võtta mitu minutit).",
     "freshgap": "__cmd__: kõige rohkem kord __min__ minuti jooksul (iga päring äratab auto).",
     "freshdaily": "__cmd__: kõige rohkem __max__ korda päevas (iga päring äratab auto)."
   },
