@@ -1,4 +1,7 @@
 {
+  "1.6.1": {
+    "en": "The diagnostics page shows cars as car 1, car 2 instead of their names, because a name can hold the plate or VIN."
+  },
   "1.6.0": {
     "en": "New: a dashboard widget for your car; the Flow condition 'The car's data is older than ... minutes' and the tag 'Data age'; Flow actions to change how often the car and its locks are read; an optional setting to give the car's parked position (latitude / longitude) to your Flows (off by default); a diagnostics page under the app's settings to share for support."
   },

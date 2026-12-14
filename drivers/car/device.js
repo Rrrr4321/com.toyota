@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - drivers/car/device.js - one car, read + car commands - v1.6.0 - 2026-12-14 15:00
+// Toyota (com.toyota) - drivers/car/device.js - one car, read + car commands - v1.6.1 - 2026-12-14 15:25
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: one Toyota (by VIN) through the MyToyota Europe cloud (lib/toyota.js, read only, never wakes the car).
@@ -138,12 +138,13 @@
 //   instead of the password; _hasLogin replaces the "e-mail + password typed" checks; _moveToTokens / _dropPassword
 //   move older devices over; read: code 'relogin' = block + warning, tokens saved only for the current login
 //   generation (a Repair during a read wins); relogged for Repair; _logRefreshExp.
-// - v1.6.0 (14 Dec 2026 15:00, Rene "do all" after the forum study of the VW / VW Group / Skoda apps): dataAgeMin,
-//   setReadInterval, share_position (lat / lon in the last good read only when on), tags data_age_min / latitude /
-//   longitude, diagnostics().
 //   Second-agent review same day: _pw (never a password once a loginId exists, even if emptying failed); relogged sets
 //   settingsChanging and saves the loginId before the e-mail; blockWhy picks "needs a new login" vs "refused". Kept: an
 //   older device without usable tokens keeps its hidden password until a good read or Repair (as 1.4.6, no new risk).
+// - v1.6.0 (14 Dec 2026 15:00, Rene "do all" after the forum study of the VW / VW Group / Skoda apps): dataAgeMin,
+//   setReadInterval, share_position (lat / lon in the last good read only when on), tags data_age_min / latitude /
+//   longitude, diagnostics().
+// - v1.6.1 (14 Dec 2026 15:25, live check on HP23): diagnostics() no longer holds the car name (it held plate + full VIN).
 // - v1.4.3 (2 Dec 2026 16:30, Rene via POC: App Store review): comments added to every bare line, no code change.
 // - v1.4.2 (1 Dec 2026 16:40, Vahur's button test 16:14 via POC): hazard_off refused by Toyota (HTTP 400
 //   CTP-REMOTE-40006, same for bZ4X users of the HA Toyota integration, pytoyoda/ha_toyota issue 471); the car turned
@@ -1234,7 +1235,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
       const vin = String(this.getData().id || '');               // VIN (shortened below)
       const iso = (ms) => (Number.isFinite(Number(ms)) && Number(ms) > 0 ? new Date(Number(ms)).toISOString() : null); // ms -> ISO or null
       return {
-        name: this.getName(), vin: '...' + vin.slice(-6),        // car name, VIN end
+        vin: '...' + vin.slice(-6),                              // VIN end only (v1.6.1: no car name - it often holds plate + VIN)
         lastTry: { ok: last.ok === true, at: last.at || null, code: last.code || null, error: last.error || null,
           extraErrors: last.extraErrors || [] },                 // last read: result, reason, failed extra reads
         lastGood: good ? good.at : null, carReported: good ? good.carAt || null : null, dataAgeMin: this.dataAgeMin(),

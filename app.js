@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - app.js - app entry + command record + diagnostics API - v1.6.0 - 2026-12-14 15:00
+// Toyota (com.toyota) - app.js - app entry + command record + diagnostics API - v1.6.1 - 2026-12-14 15:25
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: this app. Every car is a device (drivers/car) that reads itself.
@@ -21,6 +21,8 @@
 //   and this app's own memory (RSS + heap MB), so a silent restart can be traced in the app log.
 // - v1.6.0 (14 Dec 2026 15:00, Rene "do all" after the forum study of other car apps): + getDiagnostics,
 //   + getWidgetCar for the dashboard widget "Toyota" (widgets/car).
+// - v1.6.1 (14 Dec 2026 15:25, live check on HP23): diagnostics list cars as "car N" (a car name held plate + full VIN);
+//   getWidgetCar returns matched (false = the widget id matched no car and the one-car fallback was used).
 // ------------------------------------------------------------------------
 // User Config:
 // API_LIMIT - target: the app API GET /commands - records per car at most (the device keeps the same number)
@@ -71,7 +73,7 @@ class ToyotaApp extends Homey.App {                              // the app itse
     try { devices = this.homey.drivers.getDriver('car').getDevices(); } catch (e) { devices = []; } // no driver yet = no cars
     let memoryMb = null;                                         // this app's memory (RSS MB)
     try { memoryMb = Math.round(process.memoryUsage().rss / 104857.6) / 10; } catch (e) { memoryMb = null; }
-    const cars = devices.map((d) => (typeof d.diagnostics === 'function' ? d.diagnostics() : { name: '?' })); // per car
+    const cars = devices.map((d, i) => Object.assign({ car: 'car ' + (i + 1) }, typeof d.diagnostics === 'function' ? d.diagnostics() : {})); // per car; v1.6.1 'car N', never the name (plate / VIN)
     return { app: 'com.toyota', version: this.homey.manifest ? this.homey.manifest.version : null, now: new Date().toISOString(), memoryMb, cars };
   }
 
