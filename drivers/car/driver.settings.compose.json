@@ -7,24 +7,13 @@
     "children": [
       {
         "id": "username",
-        "type": "text",
+        "type": "label",
         "label": {
           "en": "E-mail address"
         },
         "value": "",
         "hint": {
-          "en": "The e-mail address you use in the MyToyota phone app."
-        }
-      },
-      {
-        "id": "password",
-        "type": "password",
-        "label": {
-          "en": "Password"
-        },
-        "value": "",
-        "hint": {
-          "en": "After a refused login the app stops reading until you change the e-mail or password here, so Toyota does not lock your account."
+          "en": "The MyToyota account this car reads with. The app keeps only Toyota's login tokens, not your password. To log in again or use another account, choose Repair for this device."
         }
       }
     ]

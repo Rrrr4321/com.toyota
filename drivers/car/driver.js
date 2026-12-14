@@ -1,10 +1,14 @@
-// Toyota (com.toyota) - drivers/car/driver.js - pairing + flow cards - v1.4.5 - 2026-12-03 18:30
+// Toyota (com.toyota) - drivers/car/driver.js - pairing + Repair + flow cards - v1.5.0 - 2026-12-14 13:00
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: the "Car" devices of this app (one device per car on a MyToyota Europe account).
 // - Pairing (v1.1: an intro page first - read only, no wake-ups, login stays on the Homey):
 //   MyToyota e-mail + password (login_credentials) -> list of the cars on the account -> add.
 //   The login is checked once; a refused login is shown to the person and never retried by itself.
+// - v1.5.0 no password kept: pairing hands each car its OWN token set (the first car the check login's tokens, every
+//   other car one more login while the password is still in memory) and no password. Repair (login_credentials):
+//   log in again or with another account; the car must be on that account. Every other car of this app on the same
+//   account gets its own fresh login in the same Repair, so one Repair fixes them all.
 // - Flow cards: conditions "at home" / "charging" / "pre-heat running" / "locked" (v1.1), actions "Start pre-heat" /
 //   "Stop pre-heat" (v1.2, device.preheatCommand - wakes the car, guarded there), action "Read the car now",
 //   device triggers "Car data was read" and "Reading the car failed" (fired by device.js).
@@ -15,6 +19,7 @@
 // ------------------------------------------------------------------------
 // Arguments:
 // - pair session handlers: 'login' ({ username, password }) -> true / Error; 'list_devices' -> device list
+// - v1.5.0 repair session handler: 'login' ({ username, password }) -> true / false (refused) / Error (reason)
 // ------------------------------------------------------------------------
 // Version Review:
 // - v1.0.0 (29 Nov 2026 02:00, job "Toyota app for the Homey App Store"): first store version.
@@ -29,6 +34,11 @@
 //   and trigger command_done (cmdTrigger).
 // - v1.4.3 (2 Dec 2026 16:30, Rene via POC: App Store review): comments added to every bare line, no code change.
 // - v1.4.5 (3 Dec 2026 18:30, Rene via POC: hybrid tester's wish list): + fuelBelowTrigger (fuel_below) run listener.
+// - v1.5.0 (14 Dec 2026 13:00, Rene: Athom reviewer's tip "store tokens, not the password"): pairing settings without
+//   the password, every car its own pairing tokens (_ownTokens); onRepair (device.relogged). Pattern as other Homey
+//   car apps (MySkoda, Volvo, the other MyToyota app): tokens only, Repair to log in again.
+//   Second-agent review same day: after a failed extra login no further password is sent (pairing + Repair); pairing
+//   works the extra logins out once per session (a second list_devices call sends nothing).
 // ------------------------------------------------------------------------
 // User Config:
 // (none)
@@ -107,12 +117,73 @@ class ToyotaCarDriver extends Homey.Driver {                    // the car drive
       return true;                                               // login good -> next page
     });
 
-    session.setHandler('list_devices', async () => cars.map((c, i) => ({ // car list page: one device per car
-      name: c.name,                                              // nickname / model from the account
-      data: { id: c.vin },                                       // VIN identifies the car
-      settings: { username, password, vin: c.vin },              // changeable later in the device settings
-      store: i === 0 ? { pairTokens: tokens } : {},              // review: first car only (one refresh token per device)
-    })));
+    let owned = null;                                            // v1.5.0 review: tokens per car, worked out once per session
+    session.setHandler('list_devices', async () => {            // car list page: one device per car
+      if (!owned) {                                              // first call: logins now (a second call sends nothing)
+        owned = [tokens];                                        // car 1: the check login's tokens
+        let stop = false;                                        // review: a failed extra login ends the extra logins
+        for (let i = 1; i < cars.length; i++) {                  // review: one refresh token per device - own login per car
+          const r = stop ? null : await this._ownTokens(username, password); // { tokens } or { code }
+          if (!r || !r.tokens) stop = true;                      // never send the password again after a failure
+          owned.push(r && r.tokens ? r.tokens : null);
+        }
+      }
+      const out = [];                                            // devices offered
+      for (let i = 0; i < cars.length; i++) {
+        const c = cars[i];                                       // one car on the account
+        const own = owned[i];                                    // this car's own tokens (null = Repair later)
+        out.push({
+          name: c.name,                                          // nickname / model from the account
+          data: { id: c.vin },                                   // VIN identifies the car
+          settings: { username, vin: c.vin },                    // v1.5.0: no password (shown only; Repair changes it)
+          store: own ? { pairTokens: own } : {},                 // no tokens = the device asks for Repair
+        });
+      }
+      return out;
+    });
+  }
+
+  // _ownTokens - v1.5.0: one more login for a car's own token set -> { tokens } or { code } when it fails (logged,
+  // never the password). Review: the caller sends no further password after a failure.
+  async _ownTokens(username, password) {
+    try {
+      const client = createToyota({ username, password, request: this.request }); // fresh client (request = desk-test fake)
+      await client.listCars();                                   // full login + car list
+      return { tokens: client.tokens() };                        // this car's own tokens
+    } catch (e) {
+      this.error('Own login for a car failed:', e.code, e.message); // app log (no password)
+      return { code: e.code || 'other' };
+    }
+  }
+
+  // ------------------------------------------------------------------------
+  // onRepair - v1.5.0: log in again (or with another account). The car must be on that account. Every other car of
+  // this app on the same account gets its own fresh login too. A refused login returns false (Homey: wrong login).
+  // ------------------------------------------------------------------------
+  async onRepair(session, device) {
+    session.setHandler('login', async (data) => {                // login page of the Repair
+      const username = String(data.username || '').trim();      // e-mail without spaces around it
+      const password = String(data.password || '');              // password as typed (memory only)
+      const client = createToyota({ username, password, request: this.request }); // fresh client
+      let cars = [];                                             // cars on this account
+      try {
+        cars = await client.listCars();                          // full login + car list (GET only)
+      } catch (e) {
+        this.error('Repair login failed:', e.code, e.message);   // app log (no password)
+        if (e.code === 'login') return false;                    // Homey shows "wrong login"; the person retypes
+        throw new Error(e.message);                              // other problems: show the reason
+      }
+      const vins = cars.map((c) => String(c.vin || '').toUpperCase()); // VINs on this account
+      if (!vins.includes(String(device.getData().id).toUpperCase())) throw new Error(this.homey.__('pair.wrong_car')); // car not on it
+      await device.relogged(username, client.tokens());          // this car: the Repair login's tokens
+      for (const d of this.getDevices()) {                       // other cars of this app on the same account
+        if (d === device || typeof d.relogged !== 'function' || !vins.includes(String(d.getData().id).toUpperCase())) continue;
+        const own = await this._ownTokens(username, password);   // its own login (one refresh token per device)
+        if (!own.tokens) break;                                  // review: never send the password again after a failure
+        await d.relogged(username, own.tokens).catch((e) => this.error('Repair of another car failed:', e.message));
+      }
+      return true;                                               // done: Homey closes the Repair
+    });
   }
 }
 

@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - drivers/car/device.js - one car, read + car commands - v1.4.5 - 2026-12-03 18:30
+// Toyota (com.toyota) - drivers/car/device.js - one car, read + car commands - v1.5.0 - 2026-12-14 13:00
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: one Toyota (by VIN) through the MyToyota Europe cloud (lib/toyota.js, read only, never wakes the car).
@@ -54,9 +54,15 @@
 //   (how many the car reports), from the same full read (no extra call; every "Read every" minutes). The three
 //   capabilities are added the first time the car reports a fuel level, so electric cars stay as they are.
 //   Trigger "The fuel level dropped below" fires once when the level goes from at or above a Flow's limit to below it.
+// - v1.5.0 no password kept: the device keeps only Toyota's tokens (own token set per car) and a random loginId. The
+//   password is typed only at pairing or Repair (driver onRepair -> relogged). A device of an older version moves over
+//   by itself (_moveToTokens): its tokens stay, the password setting is emptied. When Toyota refuses the refresh token
+//   the read ends with code 'relogin': reads stop (block) and the device warning says to log in again with Repair.
+//   The refresh token's own end time is written to the app log when it changes (to learn Toyota's lifetime).
 // ------------------------------------------------------------------------
 // Arguments:
-// - Device settings: username (e-mail), password, interval (min), lock_interval (min, v1.1.1), home_radius (m),
+// - Device settings: username (e-mail; v1.5.0 shown only, changed with Repair), password (v1.5.0: gone from the settings
+//   page; an older device's value is read once and emptied), interval (min), lock_interval (min, v1.1.1), home_radius (m),
 //   vin (label, set at pairing); v1.2: preheat_daily_max (starts per local day), preheat_min_battery (%);
 //   v1.3: preheat_gap_min, cmd_daily_max, cmd_gap_min, cmd_min_battery, cmd_confirm_s, allow_open, allow_engine,
 //   allow_charge, light_off_min, light_off_retry_min, secure_daily, secure_gap_s, cmd_poll_s, cmd_busy_wait_s,
@@ -66,7 +72,8 @@
 //   v1.2: phDay { day, starts }, phStopDay { day, stops }, phStartAt, phStopAt (pre-heat guards);
 //   v1.3: cmdDay { day, n }, cmdAt, secDay { day, n }, secAt (command + pre-heat stop guards), autoOff { offKey: atMs },
 //   offWarn (lights-off warning shown), offWarnAt (v1.3.2: when it was set); v1.4: cmdLog (command record, newest last);
-//   v1.4.5: fuelCar (true once the car reported a fuel level). phStopAt / phStopDay are no longer used (pre-heat stop counts in secAt / secDay).
+//   v1.4.5: fuelCar (true once the car reported a fuel level); v1.5.0: loginId (random, part of the login key instead of
+//   the password), rtExpLogged (refresh-token end time last written to the app log). phStopAt / phStopDay are no longer used (pre-heat stop counts in secAt / secDay).
 // - manualRead() - flow action "Read the car now": clears a login block / 12 h wait, reads once, returns the result.
 // - preheatCommand(cmd, { tempC, minutes }) - v1.2 flow actions: cmd 'start' / 'stop'; throws Error(reason) when refused.
 // - carCommand(key, opts) - v1.3 flow actions: key = a COMMANDS key; opts.reservation for charge_timer;
@@ -75,6 +82,7 @@
 // - preheatCommand(cmd, opts, source) - v1.4.1: source 'flow' (default) or 'button'.
 // - Device setting button_preheat_temp (v1.4.1): °C asked by the "Start pre-heat" button.
 // - getCommandLog() - v1.4: the command records of this car (newest last), for the app API.
+// - relogged(username, tokens) - v1.5.0: driver onRepair after a good login: new login key, tokens, blocks lifted, read soon.
 // ------------------------------------------------------------------------
 // Version Review:
 // - v1.0.0 (29 Nov 2026 02:00, job "Toyota app for the Homey App Store"): first store version. Read logic,
@@ -119,6 +127,13 @@
 //   (unknown = last known); _show sets them; read() fires fuel_below with the previous and new level (_fuelBelow).
 //   Second-agent review same day: no important findings; plug-in hybrid range on fuel taken from the electric status
 //   (lib), + card "The range on fuel changed". Kept: no re-arm margin on "dropped below" (fuel only rises at a refill).
+// - v1.5.0 (14 Dec 2026 13:00, Rene: Athom reviewer's tip "store tokens, not the password"): _loginKey uses loginId
+//   instead of the password; _hasLogin replaces the "e-mail + password typed" checks; _moveToTokens / _dropPassword
+//   move older devices over; read: code 'relogin' = block + warning, tokens saved only for the current login
+//   generation (a Repair during a read wins); relogged for Repair; _logRefreshExp.
+//   Second-agent review same day: _pw (never a password once a loginId exists, even if emptying failed); relogged sets
+//   settingsChanging and saves the loginId before the e-mail; blockWhy picks "needs a new login" vs "refused". Kept: an
+//   older device without usable tokens keeps its hidden password until a good read or Repair (as 1.4.6, no new risk).
 // - v1.4.3 (2 Dec 2026 16:30, Rene via POC: App Store review): comments added to every bare line, no code change.
 // - v1.4.2 (1 Dec 2026 16:40, Vahur's button test 16:14 via POC): hazard_off refused by Toyota (HTTP 400
 //   CTP-REMOTE-40006, same for bZ4X users of the HA Toyota integration, pytoyoda/ha_toyota issue 471); the car turned
@@ -270,10 +285,15 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
     });
     const pt = this.getStoreValue('pairTokens');                 // tokens of the pairing login (once)
     if (pt) {
+      await this.setStoreValue('loginId', crypto.randomBytes(8).toString('hex')); // v1.5.0: login key without a password
       await this.setStoreValue('tokens', pt);                    // pairing tokens become the login tokens
       await this.setStoreValue('tokensKey', this._loginKey());   // they belong to the login typed at pairing
       await this.unsetStoreValue('pairTokens');                  // pairing tokens are used once: removed
+      this._logRefreshExp(pt);                                   // v1.5.0: refresh-token end time in the app log
     }
+    await this._moveToTokens();                                  // v1.5.0: an older device keeps its tokens, drops the password
+    // v1.5.0: e-mail known but no way to log in (no tokens, no password): say how to log in again
+    if (String(this.getSetting('username') || '').trim() && !this._hasLogin()) this.setWarning(this._t('warn.relogin')).catch(() => {});
     this.loginGen = 0;                                           // review: +1 on every login change (stale results ignored)
     this.settingsChanging = false;                               // review: true while new settings are being saved
     const firstMs = TOYOTA.firstMs + Math.floor(Math.random() * TOYOTA.spreadMs); // review: cars of one account do not log in at once
@@ -338,12 +358,101 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
   }
 
   // _loginKey - fingerprint of the current login (HMAC with a random per-device secret; never the login itself)
+  // v1.5.0: e-mail + loginId (new per pairing / Repair); a device not yet moved over: e-mail + password as before
   _loginKey() {
     const u = String(this.getSetting('username') || '').trim();  // e-mail
-    const p = String(this.getSetting('password') || '');         // password
+    const id = this.getStoreValue('loginId');                    // v1.5.0: random id of the current login
+    const p = id ? '#' + id : String(this.getSetting('password') || ''); // loginId, else the older device's password
     let salt = this.getStoreValue('salt');                       // random secret, made once
     if (!salt) { salt = crypto.randomBytes(16).toString('hex'); this._set('salt', salt); }
-    return crypto.createHmac('sha256', salt).update(u + '\n' + p).digest('hex').slice(0, 16);  // HMAC-SHA256 of e-mail + password, first 16 hex chars
+    return crypto.createHmac('sha256', salt).update(u + '\n' + p).digest('hex').slice(0, 16);  // HMAC-SHA256 of e-mail + login, first 16 hex chars
+  }
+
+  // _hasLogin - v1.5.0: an e-mail plus a way to log in (loginId of a pairing / Repair, or an older device's password)
+  _hasLogin() {
+    return !!String(this.getSetting('username') || '').trim() && !!(this.getStoreValue('loginId') || this.getSetting('password'));
+  }
+
+  // _pw - v1.5.0 review: the password for the client - never once the device has a loginId (moved / paired / repaired),
+  // even when emptying the old setting failed; an older device not yet moved: its password as before
+  _pw() {
+    return this.getStoreValue('loginId') ? '' : String(this.getSetting('password') || '');
+  }
+
+  // _blockText - v1.5.0 review: warning text of a login block (relogin = "needs a new login", else "refused")
+  _blockText() {
+    return this._t(this._get('blockWhy', null) === 'relogin' ? 'warn.relogin' : 'warn.login');
+  }
+
+  // _dropPassword - v1.5.0: empty an older device's password setting; never throws (a failure is only logged)
+  async _dropPassword() {
+    if (!this.getSetting('password')) return;                    // nothing kept
+    try { await this.setSettings({ password: '' }); } catch (e) { this.error('Toyota: old password not cleared:', e.message); }
+  }
+
+  // ------------------------------------------------------------------------
+  // _moveToTokens - v1.5.0: a device of an older version keeps its own tokens and drops the password. Needs a stored
+  // refresh token; with a password still set, the tokens must belong to that login (else the next good read moves it).
+  // Never throws.
+  // ------------------------------------------------------------------------
+  async _moveToTokens() {
+    try {
+      if (this.getStoreValue('loginId')) return;                 // already moved (or paired with 1.5.0)
+      const t = this._get('tokens', null);                       // the device's own tokens
+      if (!t || !t.refreshToken) return;                         // none yet: keep the old way until a good read
+      if (this.getSetting('password') && this._get('tokensKey', null) !== this._loginKey()) return; // tokens of another login
+      const oldKey = this._loginKey();                           // key with the password (a block may use it)
+      await this.setStoreValue('loginId', crypto.randomBytes(8).toString('hex')); // new login id
+      const key = this._loginKey();                              // key without the password
+      await this.setStoreValue('tokensKey', key);                // the tokens belong to the new key
+      if (this._get('block', null) === oldKey) await this.setStoreValue('block', key); // a refused login stays blocked
+      await this._dropPassword();                                // the password is no longer kept
+      this.log('Toyota login moved to tokens only - the password is no longer kept');  // app log
+    } catch (e) {
+      this.error('Toyota: login not moved to tokens:', e.message); // log only; the old way keeps working
+    }
+  }
+
+  // _logRefreshExp - v1.5.0: write the refresh token's own end time to the app log when it changed by over 1 h
+  _logRefreshExp(t) {
+    const ms = t && Number(t.refreshExpMs);                      // end time (ms) or NaN
+    if (!Number.isFinite(ms) || !ms) return;                     // not readable: nothing to log
+    if (Math.abs(ms - Number(this._get('rtExpLogged', 0))) <= 3600000) return; // same as last written
+    this._set('rtExpLogged', ms);
+    this.log('Toyota login valid until', new Date(ms).toISOString(), '(renewed by every read)'); // app log
+  }
+
+  // ------------------------------------------------------------------------
+  // relogged - v1.5.0: driver onRepair after a good MyToyota login: new login id + tokens, e-mail updated, the login
+  // block / waits lifted, the old password emptied, a read 3 s later. A read still running with the old login is ignored.
+  // ------------------------------------------------------------------------
+  async relogged(username, tokens) {
+    this.loginGen += 1;                                          // results of the old login are ignored
+    this.settingsChanging = true;                                // review: no read / command while half saved
+    try {
+      await this.setStoreValue('loginId', crypto.randomBytes(8).toString('hex')); // new login id (review: before the e-mail)
+      if (String(this.getSetting('username') || '').trim() !== username) await this.setSettings({ username }); // another account
+      await this._relogStore(tokens);                            // tokens, key, blocks lifted
+    } finally {
+      this.settingsChanging = false;                             // saved (or failed): reads may run again
+    }
+    await this._dropPassword();                                  // an older device's password goes
+    this.unsetWarning().catch(() => {});                         // warning gone
+    this._logRefreshExp(tokens);                                 // refresh-token end time in the app log
+    this.log('Toyota logged in again (Repair)');                 // app log
+    if (this.settingsTimer) this.homey.clearTimeout(this.settingsTimer);
+    this.settingsTimer = this.homey.setTimeout(() => { this.settingsTimer = null; this.maybeRead('repair'); }, 3000); // read soon
+  }
+
+  // _relogStore - v1.5.0: store part of relogged (tokens of the new login, blocks / waits lifted)
+  async _relogStore(tokens) {
+    await this.setStoreValue('tokens', tokens);                  // tokens of the Repair login
+    await this.setStoreValue('tokensKey', this._loginKey());     // they belong to the new login
+    await this.setStoreValue('block', null);                     // a refused login is lifted
+    await this.setStoreValue('deniedUntil', 0);
+    await this.setStoreValue('deniedOverride', false);
+    await this.setStoreValue('fails', 0);                        // failures in a row back to 0
+    await this.setStoreValue('triedAt', 0);                      // next tick may read
   }
 
   // _tz - the Homey's time zone (fallback TZ_FALLBACK)
@@ -381,7 +490,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
   maybeRead(source) {
     try {                                                        // never throws (called by the timer)
       if (this.busy || this.settingsChanging) return;            // review: never read with a half-saved login
-      if (!this.getSetting('username') || !this.getSetting('password')) return; // no login typed
+      if (!this._hasLogin()) return;                             // no login (v1.5.0: tokens or an older password)
       const block = this._get('block', null);                    // login fingerprint that was refused
       if (block && block === this._loginKey()) return;           // same wrong login: never again (lock-out)
       const fails = Number(this._get('fails', 0));               // failures in a row
@@ -409,7 +518,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
   async manualRead() {
     if (this.settingsChanging) return { ok: false, at: new Date().toISOString(), error: this._t('read.busy') };  // new settings are being saved: no read now
     const block = this._get('block', null);                      // refused login fingerprint
-    if (block && block === this._loginKey()) return { ok: false, at: new Date().toISOString(), error: this._t('warn.login') };
+    if (block && block === this._loginKey()) return { ok: false, at: new Date().toISOString(), error: this._blockText() };
     if (Date.now() < Number(this._get('deniedUntil', 0))) {      // still in the 12 h wait after "data refused"
       // the one early try of this wait was already used: refuse
       if (this._get('deniedOverride', false)) return { ok: false, at: new Date().toISOString(), error: this._t('warn.denied') };
@@ -436,7 +545,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
       await this._set('triedAt', Date.now());                    // time of this try (interval and action gap count from here)
       const same = this._get('tokensKey', null) === key;         // stored tokens belong to this login
       const client = createToyota({ username: String(this.getSetting('username') || '').trim(),
-        password: String(this.getSetting('password') || ''), vin: this.getData().id,  // password + this car's VIN
+        password: this._pw(), vin: this.getData().id,              // v1.5.0 review: no password once moved to tokens; + this car's VIN
         tokens: same ? this._get('tokens', null) : null, request: this.request }); // request = desk-test fake
       try {
         const r = await client.readElectric();                   // GET car list + electric status (+ 3 cached reads)
@@ -466,12 +575,18 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
         this._fire(out, true);                                   // trigger "Car data was read"
         this._fuelBelow(prevFuel, Number.isFinite(r.fuelPct) ? r.fuelPct : null); // v1.4.5: "The fuel level dropped below"
       } finally {
-        await this._set('tokens', client.tokens());              // keep (refreshed) tokens even after a data error
-        await this._set('tokensKey', key);
+        if (gen === this.loginGen) {                             // v1.5.0: a Repair during this read keeps its own tokens
+          await this._set('tokens', client.tokens());            // keep (refreshed) tokens even after a data error
+          await this._set('tokensKey', key);
+        }
+      }
+      if (gen === this.loginGen) {                               // v1.5.0 (good read, same login)
+        await this._moveToTokens();                              // an older device drops its password now
+        this._logRefreshExp(client.tokens());                    // refresh-token end time in the app log
       }
     } catch (e) {                                                // read failed: store the reason, apply the lock-out rules
       out = { ok: false, at, error: e.message, code: e.code || null };  // result of this failed try
-      const why = this._t('why.' + (['login', 'denied', 'net', 'http', 'data', 'auth'].includes(e.code) ? e.code : 'other')); // short reason
+      const why = this._t('why.' + (['login', 'denied', 'net', 'http', 'data', 'auth', 'relogin'].includes(e.code) ? e.code : 'other')); // short reason
       const good = this._get('good', null);                      // last good read
       const status = '⚠️ ' + this._hhmm(Date.now()) + ' ' + why;  // "⚠️ HH:MM reason" (same style as the private courier app)
       this.setCapabilityValue('toyota_read_status', status).catch(() => {});
@@ -481,10 +596,16 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
         this.log('Toyota read with the old login failed after a login change - ignored');  // review: new login keeps its chance
       } else if (e.code === 'login') {
         await this._set('block', key);                           // never retry this login by itself (the one that was sent)
+        await this._set('blockWhy', 'login');                    // v1.5.0 review: the reason picks the text
         this.setWarning(this._t('warn.login')).catch(() => {});
         // app log: login blocked
         this.error('Toyota login refused (' + source + '): no automatic reads until the login is changed -', e.message);
         this._blockSameLogin();                                  // review: other cars of this account stop too
+      } else if (e.code === 'relogin') {                         // v1.5.0: Toyota refused the refresh token, no password kept
+        await this._set('block', key);                           // no more tries until Repair (no request is sent anyway)
+        await this._set('blockWhy', 'relogin');                  // review: "needs a new login", not "refused"
+        this.setWarning(this._t('warn.relogin')).catch(() => {});
+        this.error('Toyota login needed (' + source + '): log in again with Repair -', e.message); // app log
       } else if (e.code === 'denied') {
         await this._set('deniedUntil', Date.now() + TOYOTA.deniedMs); // no reads for 12 h
         this.setWarning(this._t('warn.denied')).catch(() => {});
@@ -539,7 +660,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
     try {
       await this._set('quickAt', Date.now());                    // time of this check (also counts when it fails)
       const client = createToyota({ username: String(this.getSetting('username') || '').trim(),  // MyToyota client with the stored tokens
-        password: String(this.getSetting('password') || ''), vin: this.getData().id,  // password + this car's VIN
+        password: this._pw(), vin: this.getData().id,              // v1.5.0 review: no password once moved to tokens; + this car's VIN
         tokens: this._get('tokens', null), request: this.request }); // request = desk-test fake
       try {
         const r = await client.readDoors({ doors: !this._get('noDoors', false) }); // 1-2 GETs (+ renewal), never a login
@@ -644,9 +765,9 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
   // _preheatCommand - v1.2 body of preheatCommand (v1.4: rec = command record, filled here)
   async _preheatCommand(cmd, opts, rec) {
     const stop = cmd === 'stop';                                 // stop or start
-    if (this.settingsChanging || !this.getSetting('username') || !this.getSetting('password')) throw this._local(this._t('ph.nologin'));
+    if (this.settingsChanging || !this._hasLogin()) throw this._local(this._t('ph.nologin')); // v1.5.0: _hasLogin
     const block = this._get('block', null);                      // refused login fingerprint
-    if (block && block === this._loginKey()) throw this._local(this._t('warn.login'));
+    if (block && block === this._loginKey()) throw this._local(this._blockText()); // v1.5.0 review: text by block reason
     if (Date.now() < Number(this._get('deniedUntil', 0))) throw this._local(this._t('warn.denied'));  // in the 12 h wait: refuse
     const t = Number(opts && opts.tempC);                        // chosen °C (start)
     if (!stop && (!Number.isFinite(t) || t < PREHEAT.tempMin || t > PREHEAT.tempMax)) throw this._local(this._t('ph.temp', { min: PREHEAT.tempMin, max: PREHEAT.tempMax }));
@@ -689,7 +810,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
         await this._set('phDay', { day: today, starts: starts + 1 });
       }
       client = createToyota({ username: String(this.getSetting('username') || '').trim(),  // MyToyota client with the stored tokens
-        password: String(this.getSetting('password') || ''), vin: this.getData().id,  // password + this car's VIN
+        password: this._pw(), vin: this.getData().id,              // v1.5.0 review: no password once moved to tokens; + this car's VIN
         tokens: this._get('tokens', null), request: this.request }); // request = desk-test fake
       let r;                                                     // Toyota's answer
       rec.sentMs = Date.now();                                   // v1.4: sent to the cloud
@@ -859,9 +980,9 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
   // ------------------------------------------------------------------------
   async _carCommand(key, c, label, opts, rec) {
     // settings being saved or no login typed: refuse
-    if (this.settingsChanging || !this.getSetting('username') || !this.getSetting('password')) throw this._local(this._t('ph.nologin'));
+    if (this.settingsChanging || !this._hasLogin()) throw this._local(this._t('ph.nologin')); // v1.5.0: _hasLogin
     const block = this._get('block', null);                      // refused login fingerprint
-    if (block && block === this._loginKey()) throw this._local(this._t('warn.login'));
+    if (block && block === this._loginKey()) throw this._local(this._blockText()); // v1.5.0 review: text by block reason
     if (Date.now() < Number(this._get('deniedUntil', 0))) throw this._local(this._t('warn.denied'));  // in the 12 h wait: refuse
     // the command needs a device setting that is off: refuse
     if (c.gate && this.getSetting(c.gate) !== true) throw this._local(this._t('cmd.gate.' + c.gate, { cmd: label }));
@@ -902,7 +1023,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
         await this._set('cmdDay', { day: today, n: (d && d.day === today ? Number(d.n) || 0 : 0) + 1 });
       }
       client = createToyota({ username: String(this.getSetting('username') || '').trim(),  // MyToyota client with the stored tokens
-        password: String(this.getSetting('password') || ''), vin: this.getData().id,  // password + this car's VIN
+        password: this._pw(), vin: this.getData().id,              // v1.5.0 review: no password once moved to tokens; + this car's VIN
         tokens: this._get('tokens', null), request: this.request }); // request = desk-test fake
       const sentAt = Date.now();                                 // send time (confirmation must be newer)
       rec.sentMs = sentAt;                                       // v1.4: sent to the cloud

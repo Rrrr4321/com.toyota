@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - test/desk-test.js - desk test with a fake Homey + fake Toyota cloud - v1.4.5 - 2026-12-03 18:30
+// Toyota (com.toyota) - test/desk-test.js - desk test with a fake Homey + fake Toyota cloud - v1.5.0 - 2026-12-14 13:00
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: drivers/car (driver.js + device.js) + lib/toyota.js on the desk (no network, no Homey).
@@ -31,6 +31,12 @@
 //   listeners; section 23 fuel + warning lights (hybrid gets them, electric car unchanged, drop trigger, last known kept).
 // - v1.4.1 (1 Dec 2026 10:30): section 21 device-page buttons (each -> its command, record source button, gate off =
 //   refusal thrown, tile has no quick action, a long confirmation does not hold the press).
+// - v1.5.0 (14 Dec 2026 13:00, Rene: tokens, not the password): section 1 = no password in the pairing settings, every
+//   car its own pairing tokens; section 5 makes the refresh fail on the network (empty tokens now mean "log in again");
+//   fake setSettings, fake refresh server error (cloud.refresh500), fake JWT refresh token (cloud.rtJwt); section 24
+//   older device moves over, refresh refused = relogin (no password, no call), server error keeps the tokens, Repair
+//   (wrong login, wrong car, good login + the other car of the account, Repair during a read), no secrets kept.
+//   Review same day: 24l-24n (no second password at pairing, stop after a failed extra login, no password once moved).
 // ------------------------------------------------------------------------
 // User Config:
 const HOME = { lat: 52.0, lon: 5.0 };     // fake Homey location (target: fake geolocation)
@@ -65,7 +71,7 @@ const cloud = { pass: 'pw1', odo: 1000, lat: HOME.lat, lon: HOME.lon, dataStatus
     windows: { driver: { status: 'close' } }, lastUpdateTimestamp: '2026-11-28T20:00:00Z' }, noStatusCar: false, statusHttp: 200, // v1.1 fake vehicle status (+ v1.1.1 HTTP code)
   phCode: '000000', phBodies: [], rt: 0, usedRefresh: [], refreshFail: false, phMode: 'ok', phSettings: { duration: 10, temperature: { value: 22, unit: 'C' }, seatOptions: { driverSeat: 'high' }, heatingOptions: { frontDefroster: 'on' } },
   rcBodies: [], rcMode: 'ok', rcFlip: true, elAt: '2026-11-28T20:00:00Z', hybrid2: false, // v1.2 + v1.3 commands
-  fuel: null, fuelKm: null, warn: null }; // v1.4.5: VIN2 fuel % / any car's distanceToEmpty km / VIN2 warning count (null = not sent)
+  fuel: null, fuelKm: null, warn: null, refresh500: false, rtJwt: false }; // v1.4.5 ... ; v1.5.0: refresh server error, JWT refresh token: VIN2 fuel % / any car's distanceToEmpty km / VIN2 warning count (null = not sent)
 // jwt - an id_token with a uuid claim
 function jwt() { return 'x.' + Buffer.from(JSON.stringify({ uuid: 'U1' })).toString('base64') + '.y'; }
 // request - same shape as lib httpsRequest
@@ -87,9 +93,12 @@ async function request(o) {
   if (u.pathname.endsWith('/access_token')) { // review: refresh token rotates; a refresh with a used token is refused
     const f = new URLSearchParams(o.body || '');               // form fields
     if (f.get('grant_type') === 'refresh_token' && (cloud.refreshFail || cloud.usedRefresh.includes(f.get('refresh_token')))) return { status: 400, headers: {}, text: '{}' };
+    if (f.get('grant_type') === 'refresh_token' && cloud.refresh500) return { status: 500, headers: {}, text: '{}' }; // v1.5.0 server error
     if (f.get('grant_type') === 'refresh_token') cloud.usedRefresh.push(f.get('refresh_token'));
     cloud.rt += 1;
-    return { status: 200, headers: {}, text: JSON.stringify({ access_token: 'A', refresh_token: 'R' + cloud.rt, id_token: jwt(), expires_in: 3600 }) }; }
+    // v1.5.0: rtJwt = a refresh token that is a JWT with exp (still unique per issue)
+    const rtok = cloud.rtJwt ? 'h.' + Buffer.from(JSON.stringify({ exp: 2000000000, n: cloud.rt })).toString('base64') + '.s' : 'R' + cloud.rt;
+    return { status: 200, headers: {}, text: JSON.stringify({ access_token: 'A', refresh_token: rtok, id_token: jwt(), expires_in: 3600 }) }; }
   if (o.method === 'POST' && u.pathname === '/v2/remote/climate-control') { cloud.phBodies.push(JSON.parse(o.body)); // v1.2 command
     if (cloud.phMode === 'net') { const e = new Error('Toyota: no answer'); e.code = 'net'; throw e; }
     if (cloud.phMode === '202') return { status: 202, headers: {}, text: '' };
@@ -165,6 +174,7 @@ async function makeDevice(homey, driver, paired) {
   Object.assign(d, {
     homey, driver, request,
     getSetting: (k) => settings[k], getData: () => paired.data,
+    setSettings: async (o) => { Object.assign(settings, o); },  // v1.5.0 fake
     getStoreValue: (k) => store[k], setStoreValue: async (k, v) => { store[k] = v; }, unsetStoreValue: async (k) => { delete store[k]; },
     removed: [], hasCapability(k) { return !this.removed.includes(k) && (!FUEL_CAPS.includes(k) || this.added.includes(k)); }, removeCapability: async function (k) { this.removed.push(k); }, // v1.4.2 fake
     added: [], addCapability: async function (k) { this.added.push(k); },  // v1.4.5 fake: fuel capabilities only exist once added
@@ -198,9 +208,9 @@ async function makeDevice(homey, driver, paired) {
   const list = await h.list_devices();
   check('1 login ok', () => assert.strictEqual(good, true));
   check('1 two cars, names, VIN as id', () => { assert.strictEqual(list.length, 2); assert.strictEqual(list[0].name, 'Silver'); assert.strictEqual(list[1].name, 'C-HR+'); assert.strictEqual(list[1].data.id, 'VIN2'); });
-  check('1 settings carry the login (e-mail trimmed)', () => { assert.strictEqual(list[0].settings.username, 'user@example.com'); assert.strictEqual(list[0].settings.password, 'pw1'); });
+  check('1 settings carry the e-mail (trimmed), never the password (v1.5.0)', () => { assert.strictEqual(list[0].settings.username, 'user@example.com'); assert.ok(!('password' in list[0].settings)); assert.ok(!JSON.stringify(list).includes('pw1')); });
   check('1 pairing tokens handed over', () => assert.strictEqual(list[0].store.pairTokens.accessToken, 'A'));
-  check('1 review: second car of the pairing gets no shared tokens', () => assert.ok(!list[1].store.pairTokens));
+  check('1 v1.5.0: second car its OWN pairing tokens (review: never a shared refresh token)', () => { assert.ok(list[1].store.pairTokens.refreshToken); assert.notStrictEqual(list[1].store.pairTokens.refreshToken, list[0].store.pairTokens.refreshToken); });
   check('1 settings ids exist in driver settings', () => {
     const ids = []; (drv.settings || []).forEach((g) => (g.children || [g]).forEach((c) => ids.push(c.id)));
     Object.keys(list[0].settings).forEach((k) => assert.ok(ids.includes(k), k));
@@ -246,7 +256,7 @@ async function makeDevice(homey, driver, paired) {
   A.settings.interval = 15;
 
   // 5 - network failure: last values + failed status, read_failed fired, fail counted
-  cloud.net = true; A.store.tokens = null;
+  cloud.net = true; A.store.tokens.expMs = 0;                // v1.5.0: renewal fails on the network (empty tokens = log in again)
   const r5 = await A.d.read('test');
   const t5 = homey.fired.car_read[homey.fired.car_read.length - 1];
   check('5 failed read', () => { assert.strictEqual(r5.ok, false); assert.strictEqual(r5.code, 'net'); });
@@ -512,7 +522,7 @@ async function makeDevice(homey, driver, paired) {
   Z.store.secDay = null; Z.store.phStartAt = 0; Z.store.tokens.expMs = Date.now() - 1000; cloud.refreshFail = true; const p16 = cloud.pwSends; const n16f = cloud.phBodies.length;
   r15 = await ph('start', { tempC: 21, minutes: 0 });
   check('16f failed renewal: refused, NO password login, nothing sent', () => { assert.notStrictEqual(r15, 'ok'); assert.strictEqual(cloud.pwSends, p16); assert.strictEqual(cloud.phBodies.length, n16f); });
-  cloud.refreshFail = false; Z.store.tokens = null; Z.store.triedAt = 0; await Z.d.read('test');   // fresh login for the rest
+  cloud.refreshFail = false; Z.store.tokens.expMs = 0; Z.store.triedAt = 0; await Z.d.read('test');   // v1.5.0: renewal for the rest (Z moved to tokens only; empty tokens = log in again)
   Z.store.phStartAt = 0; Z.store.phDay = null; Z.store.good.at = new Date(Date.now() - 3 * 3600000).toISOString();
   r15 = await ph('start', { tempC: 21, minutes: 0 });
   check('16g read 3 h old: start refused', () => assert.strictEqual(r15, EN.ph.stale));
@@ -897,6 +907,87 @@ async function makeDevice(homey, driver, paired) {
     const t = manifest.flow.triggers.find((x) => x.id === id); assert.ok(t, id); assert.ok(/capabilities=toyota_(fuel|fuel_range|warnings)/.test(t.args.find((a) => a.type === 'device').filter), id); }));
   check('23m car_read tokens unchanged (no new tokens)', () => assert.strictEqual(tokenDefs.length, 19));
   cloud.hybrid2 = false; cloud.fuel = null; cloud.fuelKm = null; cloud.warn = null;
+
+  // 24 - v1.5.0 tokens only, no password kept
+  // 24a older device with password + its own tokens: moves over at start, password emptied, reads without a password
+  const OLDp = { data: { id: 'VIN1' }, settings: { username: 'o@example.com', password: 'pw1', vin: 'VIN1' } };
+  const O1 = await makeDevice(homey, driver, OLDp);           // first start: no tokens yet (old way)
+  const p24 = cloud.pwSends; await O1.d.read('test');
+  check('24a older device without tokens: one password login, then moved over (password emptied, loginId)', () => { assert.strictEqual(cloud.pwSends - p24, 1);
+    assert.strictEqual(O1.settings.password, ''); assert.ok(O1.store.loginId); assert.strictEqual(O1.store.tokensKey, O1.d._loginKey()); });
+  O1.store.triedAt = 0; O1.store.tokens.expMs = 0; const p24b = cloud.pwSends; const r24b = await O1.d.read('test');
+  check('24b after the move: renewal with the refresh token, no password', () => { assert.strictEqual(r24b.ok, true); assert.strictEqual(cloud.pwSends, p24b); });
+  // 24c an older device that already has its tokens moves over in onInit
+  const legacy = await makeDevice(homey, driver, { data: { id: 'VIN1' }, settings: { username: 'l@example.com', password: 'pw1', vin: 'VIN1' } });
+  await legacy.d.read('test');                               // tokens of the old way (moves too - undo that to test onInit)
+  const keepTok = legacy.store.tokens; const salt = legacy.store.salt;
+  const O2 = await makeDevice(homey, driver, { data: { id: 'VIN1' }, settings: { username: 'l@example.com', password: 'pw1', vin: 'VIN1' }, store: { salt, tokens: keepTok } });
+  O2.store.tokensKey = O2.d._loginKey(); delete O2.store.loginId; await O2.d._moveToTokens();
+  check('24c onInit move: tokens kept, password emptied, key without the password', () => { assert.strictEqual(O2.settings.password, ''); assert.ok(O2.store.loginId);
+    assert.strictEqual(O2.store.tokens, keepTok); assert.strictEqual(O2.store.tokensKey, O2.d._loginKey()); });
+  // 24d password setting already gone (Homey dropped it) but tokens kept: still moves over
+  const O3 = await makeDevice(homey, driver, { data: { id: 'VIN1' }, settings: { username: 'l@example.com', vin: 'VIN1' }, store: { salt, tokens: { ...keepTok }, tokensKey: 'x' } });
+  check('24d no password, own tokens: moved over, no warning', () => { assert.ok(O3.store.loginId); assert.strictEqual(O3.warn.text, null); assert.ok(O3.d._hasLogin()); });
+  // 24e no password and no tokens: warning to log in again, no call
+  const O4 = await makeDevice(homey, driver, { data: { id: 'VIN1' }, settings: { username: 'n@example.com', vin: 'VIN1' } });
+  const c24e = cloud.calls.length; O4.d.maybeRead('timer'); await tick();
+  check('24e nothing to log in with: Repair warning, no call', () => { assert.strictEqual(O4.warn.text, EN.warn.relogin); assert.strictEqual(cloud.calls.length, c24e); });
+  // 24f refresh refused: relogin, no password, block + warning, next tick sends nothing
+  O1.store.triedAt = 0; O1.store.tokens.expMs = 0; cloud.refreshFail = true; const p24f = cloud.pwSends; const f24 = homey.fired.read_failed.length;
+  const r24f = await O1.d.read('test');
+  check('24f refresh refused: code relogin, no password sent, warning, read_failed "log in again"', () => { assert.strictEqual(r24f.code, 'relogin'); assert.strictEqual(cloud.pwSends, p24f);
+    assert.strictEqual(O1.warn.text, EN.warn.relogin); assert.strictEqual(homey.fired.read_failed[f24].reason, EN.why.relogin); assert.strictEqual(O1.store.block, O1.d._loginKey()); });
+  cloud.refreshFail = false; O1.store.triedAt = 0; const c24f = cloud.calls.length; O1.d.maybeRead('timer'); await tick();
+  check('24f blocked until Repair: no call', () => assert.strictEqual(cloud.calls.length, c24f));
+  let e24 = null; try { await O1.d.carCommand('lock', {}); } catch (x) { e24 = x; }
+  check('24f a command is refused with the "needs a new login" text (review)', () => assert.ok(e24 && e24.message === EN.warn.relogin, e24 && e24.message));
+  // 24g refresh server error without a password: 'auth', tokens kept (no Repair needed)
+  const O5 = await makeDevice(homey, driver, list[0]); O5.store.tokens = { ...A.store.tokens, expMs: 0 }; O5.store.tokensKey = O5.d._loginKey();
+  cloud.refresh500 = true; const r24g = await O5.d.read('test'); cloud.refresh500 = false;
+  check('24g refresh server error: auth, tokens kept, no block', () => { assert.strictEqual(r24g.code, 'auth'); assert.ok(O5.store.tokens && O5.store.tokens.refreshToken); assert.ok(!O5.store.block); });
+  // 24h Repair: wrong password = false, car not on the account = reason, good = car + other car of the account fixed
+  const E2 = await makeDevice(homey, driver, { data: { id: 'VIN2' }, settings: { username: 'o@example.com', vin: 'VIN2' }, store: { loginId: 'x', block: 'y' } }); // other car, also needs a login
+  E2.store.block = E2.d._loginKey(); E2.d.loginGen = 0;
+  const rh = {}; await driver.onRepair({ setHandler: (n, fn) => { rh[n] = fn; } }, O1.d);
+  const rBad = await rh.login({ username: 'o@example.com', password: 'nope' });
+  check('24h Repair wrong password = false, still blocked', () => { assert.strictEqual(rBad, false); assert.strictEqual(O1.store.block, O1.d._loginKey()); });
+  const NV = await makeDevice(homey, driver, { data: { id: 'VIN9' }, settings: { username: 'o@example.com', vin: 'VIN9' } });
+  const rh9 = {}; await driver.onRepair({ setHandler: (n, fn) => { rh9[n] = fn; } }, NV.d);
+  let e24h = null; try { await rh9.login({ username: 'o@example.com', password: 'pw1' }); } catch (x) { e24h = x; }
+  check('24h Repair of a car not on the account = reason', () => assert.strictEqual(e24h && e24h.message, EN.pair.wrong_car));
+  ALL.splice(ALL.indexOf(NV.d), 1);
+  const oldId = O1.store.loginId; cloud.rtJwt = true;
+  const rOk = await rh.login({ username: ' o@example.com ', password: 'pw1' }); cloud.rtJwt = false;
+  check('24h Repair good: new login id, block lifted, warning gone, tokens kept, no password stored', () => { assert.strictEqual(rOk, true); assert.notStrictEqual(O1.store.loginId, oldId);
+    assert.ok(!O1.store.block); assert.strictEqual(O1.warn.text, null); assert.ok(O1.store.tokens.refreshToken); assert.ok(!JSON.stringify([O1.store, O1.settings]).includes('pw1')); });
+  check('24h Repair also fixed the other car of the account with its OWN tokens', () => { assert.ok(!E2.store.block); assert.strictEqual(E2.warn.text, null);
+    assert.notStrictEqual(E2.store.tokens.refreshToken, O1.store.tokens.refreshToken); assert.strictEqual(E2.store.tokensKey, E2.d._loginKey()); });
+  check('24h refresh-token end time noted (JWT exp)', () => { assert.strictEqual(O1.store.rtExpLogged, 2000000000 * 1000); assert.strictEqual(O1.store.tokens.refreshExpMs, 2000000000 * 1000); });
+  await tick(3100);
+  check('24h read 3 s after Repair works', () => assert.strictEqual(O1.store.last.ok, true));
+  // 24i a Repair during a running read: the read's old tokens never overwrite the Repair's
+  const slowReq = async (o) => { if (o.url.includes('/electric/status')) await tick(80); return request(o); };
+  O1.d.request = slowReq; O1.store.triedAt = 0; const running = O1.d.read('test'); await tick(20);
+  await O1.d.relogged('o@example.com', { accessToken: 'NEW', refreshToken: 'RNEW', uuid: 'U1', expMs: Date.now() + 3600000 });
+  await running; O1.d.request = request;
+  check('24i Repair during a read: the Repair tokens stay', () => { assert.strictEqual(O1.store.tokens.refreshToken, 'RNEW'); assert.strictEqual(O1.store.tokensKey, O1.d._loginKey()); });
+  check('24j manifest: no password setting, Repair view = login_credentials', () => { const ids = []; (drv.settings || []).forEach((g) => (g.children || [g]).forEach((c) => ids.push(c.id)));
+    assert.ok(!ids.includes('password')); assert.ok(ids.includes('username')); assert.strictEqual(drv.repair[0].template, 'login_credentials'); });
+  // 24l review: pairing - a second list_devices call sends no password; a failed extra login stops the others
+  const pairOnce = {}; await driver.onPair({ setHandler: (n, fn) => { pairOnce[n] = fn; } });
+  await pairOnce.login({ username: 'user@example.com', password: 'pw1' }); await pairOnce.list_devices(); const p24l = cloud.pwSends;
+  await pairOnce.list_devices();
+  check('24l second list_devices call: no password sent', () => assert.strictEqual(cloud.pwSends, p24l));
+  const pairFail = {}; await driver.onPair({ setHandler: (n, fn) => { pairFail[n] = fn; } });
+  await pairFail.login({ username: 'user@example.com', password: 'pw1' }); cloud.pass = 'changed'; const p24m = cloud.pwSends;
+  const l24m = await pairFail.list_devices(); cloud.pass = 'pw1';
+  check('24m failed extra login: password sent once, the car gets no tokens', () => { assert.strictEqual(cloud.pwSends - p24m, 1); assert.ok(!l24m[1].store.pairTokens); });
+  // 24n review: a moved device never hands its password to the client, even when emptying it failed
+  O1.settings.password = 'pw1';
+  check('24n loginId set: no password for the client', () => assert.strictEqual(O1.d._pw(), ''));
+  O1.settings.password = '';
+  let e24k = null; const c24k = cloud.calls.length; try { await createToyota({ username: 'u', password: '', request }).readElectric(); } catch (x) { e24k = x; }
+  check('24k lib: no password = relogin before any request', () => { assert.strictEqual(e24k && e24k.code, 'relogin'); assert.strictEqual(cloud.calls.length, c24k); });
 
   console.log('passed', passed, 'failed', failed);
   process.exit(failed ? 1 : 0);

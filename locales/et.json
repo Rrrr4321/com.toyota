@@ -1,6 +1,7 @@
 {
   "pair": {
-    "no_cars": "Sellel MyToyota kontol ei leitud ühtegi autot. Lisa auto esmalt MyToyota telefonirakendusse."
+    "no_cars": "Sellel MyToyota kontol ei leitud ühtegi autot. Lisa auto esmalt MyToyota telefonirakendusse.",
+    "wrong_car": "Seda autot pole sellel MyToyota kontol. Logi sisse kontoga, millega auto lisati."
   },
   "read": {
     "busy": "Lugemine juba käib",
@@ -14,13 +15,15 @@
     "http": "serveri viga",
     "data": "ootamatu vastus",
     "auth": "sisselogimise samm ebaõnnestus",
-    "other": "ebaõnnestus"
+    "other": "ebaõnnestus",
+    "relogin": "logi uuesti sisse"
   },
   "warn": {
-    "login": "MyToyota keeldus sisselogimisest. Lugemine on peatatud, et kontot ei lukustataks. Kontrolli seadme seadetes e-posti ja parooli.",
+    "login": "MyToyota keeldus sisselogimisest. Lugemine on peatatud, et kontot ei lukustataks. Logi uuesti sisse: vali selle seadme juures Repair.",
     "denied": "MyToyota lubas sisse logida, kuid keeldus auto andmetest. Kontrolli MyToyota telefonirakenduses, et auto ühendatud teenused on aktiivsed. Järgmine katse 12 tunni pärast.",
     "backoff": "Toyota pilve ei õnnestunud mitu korda järjest lugeda (__why__). Proovin uuesti kord tunnis.",
-    "slow": "Toyota pilv palus rakendusel päringuid harvemini teha. Lukukontroll käib järgmise tunni jooksul kord tunnis; tavalised lugemised jätkuvad."
+    "slow": "Toyota pilv palus rakendusel päringuid harvemini teha. Lukukontroll käib järgmise tunni jooksul kord tunnis; tavalised lugemised jätkuvad.",
+    "relogin": "MyToyota vajab uut sisselogimist. Vali selle seadme juures Repair ja logi uuesti sisse."
   },
   "ph": {
     "nologin": "Kehtivat sisselogimist veel pole – proovi uuesti pärast auto järgmist lugemist.",

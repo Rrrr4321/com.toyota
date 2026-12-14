@@ -53,11 +53,12 @@ MyToyota app (checked on a bZ4X, 29 Nov 2026) has a remote command for it.
 ## Safe for your car and your account
 - Reading uses only the last report your car sent to the Toyota cloud and never wakes the car. The code allows a
   fixed list of read addresses and ONE command address (pre-heat); it never refreshes, locks, unlocks or charges.
-- If MyToyota refuses the login, the app stops trying until you change the e-mail or password in the device
-  settings (or use *Read the car now*), so Toyota does not lock your account.
+- If MyToyota refuses the login, the app stops trying until you log in again with *Repair* on the device, so Toyota
+  does not lock your account.
 - If Toyota accepts the login but refuses the car data, the app waits 12 hours. After 3 other failures in a row it
   tries once an hour. Problems show as a warning on the device.
-- Your e-mail and password are kept on your Homey only and sent only to Toyota's own login server.
+- Your password is not kept: it goes only to Toyota's own login server when you add a car or use *Repair*. The app
+  keeps your e-mail and the login tokens Toyota gives it, on your Homey only.
 
 ## Problems or ideas
 Forum topic: https://community.homey.app/t/app-pro-toyota-test-version/162841

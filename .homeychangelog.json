@@ -1,4 +1,7 @@
 {
+  "1.5.0": {
+    "en": "Your MyToyota password is no longer kept on the Homey: the app keeps only the login tokens Toyota gives it. Cars added earlier move over by themselves. To log in again or use another account, choose Repair for the device; the password field is gone from the device settings."
+  },
   "1.4.6": {
     "en": "No change you will notice. The app now writes Homey's memory and CPU warnings to its log, so an unexpected app restart can be traced."
   },

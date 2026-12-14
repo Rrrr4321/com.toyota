@@ -1,6 +1,7 @@
 {
   "pair": {
-    "no_cars": "No car was found on this MyToyota account. Add the car in the MyToyota phone app first."
+    "no_cars": "No car was found on this MyToyota account. Add the car in the MyToyota phone app first.",
+    "wrong_car": "This car is not on that MyToyota account. Log in with the account the car was added with."
   },
   "read": {
     "busy": "A read is already running",
@@ -14,13 +15,15 @@
     "http": "server error",
     "data": "unexpected answer",
     "auth": "login step failed",
-    "other": "failed"
+    "other": "failed",
+    "relogin": "log in again"
   },
   "warn": {
-    "login": "MyToyota refused the login. Reading is paused so your account is not locked. Check the e-mail and password in the device settings.",
+    "login": "MyToyota refused the login. Reading is paused so your account is not locked. Log in again: choose Repair for this device.",
     "denied": "MyToyota accepted the login but refused the car data. Check in the MyToyota phone app that the car's connected services are active. Next try in 12 hours.",
     "backoff": "The Toyota cloud could not be read several times in a row (__why__). Trying again every hour.",
-    "slow": "The Toyota cloud asked the app to slow down. The lock check now runs every hour for the next hour; the normal reads continue."
+    "slow": "The Toyota cloud asked the app to slow down. The lock check now runs every hour for the next hour; the normal reads continue.",
+    "relogin": "MyToyota needs a new login. Choose Repair for this device and log in again."
   },
   "ph": {
     "nologin": "No valid login yet - try again after the next read of the car.",
