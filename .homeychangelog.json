@@ -1,4 +1,7 @@
 {
+  "1.7.2": {
+    "en": "New car picture: the bZ4X Touring."
+  },
   "1.7.1": {
     "en": "Fixes from testing: a car report without battery % or range no longer fails the read; the fresh-data limit counts per car; small fixes for trips and the charging estimate."
   },

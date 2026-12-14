@@ -1112,13 +1112,13 @@ async function makeDevice(homey, driver, paired) {
   check('25d diagnostics: state shown, no e-mail / password / tokens / full VIN / position', () => { assert.strictEqual(dg.lastTry.ok, true); assert.strictEqual(dg.vin, '...' + 'VIN1'.slice(-6));
     ['user@example.com', 'pw1', S25.store.tokens.accessToken === 'A' ? 'accessToken' : 'x', S25.store.tokens.refreshToken, 'lat', 'lon'].forEach((x) => assert.ok(!dgs.includes('"' + x + '"') && !dgs.includes(x === 'lat' || x === 'lon' ? '"' + x + '":' : x), x)); });
   const App25 = require('../app.js'); const app25 = new App25(); S25.d.getId = () => 'dev-25';
-  app25.homey = { drivers: { getDriver: () => ({ getDevices: () => [S25.d] }) }, manifest: { version: '1.7.1' } };
+  app25.homey = { drivers: { getDriver: () => ({ getDevices: () => [S25.d] }) }, manifest: { version: '1.7.2' } };
   const w1 = await app25.getWidgetCar('dev-25'); const w2 = await app25.getWidgetCar('other');
   app25.homey.drivers.getDriver = () => ({ getDevices: () => [S25.d, N25.d] }); const w3 = await app25.getWidgetCar('other');
   const dAll = await app25.getDiagnostics();
   check('25e widget: chosen car values; unknown id with one car = that car; with two = not found', () => { assert.strictEqual(w1.found, true); assert.strictEqual(w1.battery, S25.caps.measure_battery);
     assert.strictEqual(w2.found, true); assert.strictEqual(w3.found, false); });
-  check('25e app diagnostics: version + both cars', () => { assert.strictEqual(dAll.version, '1.7.1'); assert.strictEqual(dAll.cars.length, 2); assert.strictEqual(dAll.cars[0].car, 'car 1'); assert.ok(!('name' in dAll.cars[0])); });
+  check('25e app diagnostics: version + both cars', () => { assert.strictEqual(dAll.version, '1.7.2'); assert.strictEqual(dAll.cars.length, 2); assert.strictEqual(dAll.cars[0].car, 'car 1'); assert.ok(!('name' in dAll.cars[0])); });
   check('25f manifest: widget car (app devices, one car), preview images, settings page, diagnostics route', () => { const w = manifest.widgets && manifest.widgets.car;
     assert.ok(w); assert.deepStrictEqual(w.devices, { type: 'app', singular: true }); assert.ok(fs.existsSync(path.join(__dirname, '..', 'widgets', 'car', 'preview-light.png')));
     assert.ok(fs.existsSync(path.join(__dirname, '..', 'settings', 'index.html'))); assert.ok(/src="\/homey\.js"/.test(fs.readFileSync(path.join(__dirname, '..', 'settings', 'index.html'), 'utf8'))); assert.deepStrictEqual(manifest.api.getDiagnostics, { method: 'GET', path: '/diagnostics' }); });
