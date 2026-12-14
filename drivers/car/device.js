@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - drivers/car/device.js - one car, read + car commands - v1.5.0 - 2026-12-14 13:00
+// Toyota (com.toyota) - drivers/car/device.js - one car, read + car commands - v1.6.0 - 2026-12-14 15:00
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: one Toyota (by VIN) through the MyToyota Europe cloud (lib/toyota.js, read only, never wakes the car).
@@ -59,6 +59,10 @@
 //   by itself (_moveToTokens): its tokens stay, the password setting is emptied. When Toyota refuses the refresh token
 //   the read ends with code 'relogin': reads stop (block) and the device warning says to log in again with Repair.
 //   The refresh token's own end time is written to the app log when it changes (to learn Toyota's lifetime).
+// - v1.6.0 (forum wishes of other car apps): dataAgeMin() for the condition "The car's data is older than" and the
+//   tag data_age_min; setReadInterval() for the actions "Read the car every" / "Check the locks every"; setting
+//   share_position (off by default): on = the last parked position is kept in the last good read and given as the tags
+//   latitude / longitude (off = 0, nothing kept); diagnostics() for the app's diagnostics page (no login data).
 // ------------------------------------------------------------------------
 // Arguments:
 // - Device settings: username (e-mail; v1.5.0 shown only, changed with Repair), password (v1.5.0: gone from the settings
@@ -82,6 +86,9 @@
 // - preheatCommand(cmd, opts, source) - v1.4.1: source 'flow' (default) or 'button'.
 // - Device setting button_preheat_temp (v1.4.1): °C asked by the "Start pre-heat" button.
 // - getCommandLog() - v1.4: the command records of this car (newest last), for the app API.
+// - v1.6.0: dataAgeMin() -> minutes since the car's last report (null = unknown); setReadInterval(kind, minutes)
+//   kind 'interval' (15-240) / 'lock_interval' (1-15) -> device setting, throws on a value out of range;
+//   diagnostics() -> plain object for the app's diagnostics page; setting share_position (yes / no).
 // - relogged(username, tokens) - v1.5.0: driver onRepair after a good login: new login key, tokens, blocks lifted, read soon.
 // ------------------------------------------------------------------------
 // Version Review:
@@ -131,6 +138,9 @@
 //   instead of the password; _hasLogin replaces the "e-mail + password typed" checks; _moveToTokens / _dropPassword
 //   move older devices over; read: code 'relogin' = block + warning, tokens saved only for the current login
 //   generation (a Repair during a read wins); relogged for Repair; _logRefreshExp.
+// - v1.6.0 (14 Dec 2026 15:00, Rene "do all" after the forum study of the VW / VW Group / Skoda apps): dataAgeMin,
+//   setReadInterval, share_position (lat / lon in the last good read only when on), tags data_age_min / latitude /
+//   longitude, diagnostics().
 //   Second-agent review same day: _pw (never a password once a loginId exists, even if emptying failed); relogged sets
 //   settingsChanging and saves the loginId before the e-mail; blockWhy picks "needs a new login" vs "refused". Kept: an
 //   older device without usable tokens keeps its hidden password until a good read or Repair (as 1.4.6, no new risk).
@@ -1188,6 +1198,61 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
     }
   }
 
+  // _ageMin - v1.6.0: minutes from an ISO time to now (null = no / unreadable time; never below 0)
+  _ageMin(iso) {
+    const ms = Date.parse(iso);                                  // ms or NaN
+    return Number.isFinite(ms) ? Math.max(0, Math.round((Date.now() - ms) / 60000)) : null;
+  }
+
+  // dataAgeMin - v1.6.0: minutes since the car's last report (last good read), null = unknown (condition data_older)
+  dataAgeMin() {
+    const g = this._get('good', null);                           // last good read
+    return g ? this._ageMin(g.carAt) : null;
+  }
+
+  // setReadInterval - v1.6.0: actions "Read the car every" / "Check the locks every" -> device setting (range checked)
+  async setReadInterval(kind, minutes) {
+    const lim = kind === 'lock_interval' ? [1, 15] : [TOYOTA.minMinutes, 240]; // the setting's own range
+    const m = Math.round(Number(minutes));                       // whole minutes
+    if (!Number.isFinite(m) || m < lim[0] || m > lim[1]) throw new Error(this._t('set.range', { min: lim[0], max: lim[1] }));
+    if (kind !== 'interval' && kind !== 'lock_interval') throw new Error('unknown setting');
+    if (Number(this.getSetting(kind)) === m) return true;        // already set: nothing to write
+    await this.setSettings({ [kind]: m });                       // the next tick uses it
+    this.log('Toyota ' + kind + ' set to', m, 'min by a Flow');  // app log
+    return true;
+  }
+
+  // ------------------------------------------------------------------------
+  // diagnostics - v1.6.0: one car's state for the app's diagnostics page. No e-mail, password, tokens or position;
+  // the VIN only as its last 6 characters. Never throws.
+  // ------------------------------------------------------------------------
+  diagnostics() {
+    try {
+      const last = this._get('last', {}) || {};                  // last try
+      const good = this._get('good', null);                      // last good read
+      const t = this._get('tokens', null);                       // only end times are shown
+      const vin = String(this.getData().id || '');               // VIN (shortened below)
+      const iso = (ms) => (Number.isFinite(Number(ms)) && Number(ms) > 0 ? new Date(Number(ms)).toISOString() : null); // ms -> ISO or null
+      return {
+        name: this.getName(), vin: '...' + vin.slice(-6),        // car name, VIN end
+        lastTry: { ok: last.ok === true, at: last.at || null, code: last.code || null, error: last.error || null,
+          extraErrors: last.extraErrors || [] },                 // last read: result, reason, failed extra reads
+        lastGood: good ? good.at : null, carReported: good ? good.carAt || null : null, dataAgeMin: this.dataAgeMin(),
+        electric: good ? good.electric !== false : null, doorsSupported: !this._get('noDoors', false),
+        login: { hasLogin: this._hasLogin(), blocked: !!(this._get('block', null) && this._get('block', null) === this._loginKey()),
+          blockWhy: this._get('blockWhy', null), accessUntil: t ? iso(t.expMs) : null, loginUntil: t ? iso(t.refreshExpMs) : null },
+        waits: { failsInRow: Number(this._get('fails', 0)), deniedUntil: iso(this._get('deniedUntil', 0)),
+          slowUntil: iso(this._get('slowUntil', 0)) },          // back-off, 12 h wait, 429 slow-down
+        settings: { interval: this._intervalMin(), lockInterval: this._lockMin(), sharePosition: this.getSetting('share_position') === true,
+          language: this.getSetting('language') || 'auto' },
+        warning: this._get('offWarn', false) ? 'lights-off' : null,
+        lastCommands: this.getCommandLog().slice(-5),           // newest 5 command records (no login data in them)
+      };
+    } catch (e) {
+      return { name: '?', error: e.message };                    // never throws
+    }
+  }
+
   // getCommandLog - v1.4: the command records of this car (newest last), for the app API (app.js getCommands)
   getCommandLog() {
     const list = this._get('cmdLog', null);                      // store value
@@ -1237,6 +1302,8 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
       fuelPct: keep(r.fuelPct, old('fuelPct', null)),            // v1.4.5: fuel %, unknown = last known
       fuelRangeKm: keep(r.fuelRangeKm, old('fuelRangeKm', null)), // v1.4.5: range on fuel km, unknown = last known
       warnCount: keep(r.warnCount, old('warnCount', null)),      // v1.4.5: warning lights on, unknown = last known
+      lat: old('lat', null),                                     // v1.6.0: last parked position (only when shared)
+      lon: old('lon', null),
     };
     try {                                                        // never throws (extra fields only)
       // km today - first odometer of the local day is kept in store "day" { day, odo }
@@ -1262,7 +1329,12 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
           out.homeKm = Math.round(m / 100) / 10;                 // km, 1 decimal
           out.atHome = m <= radius;
         }
+        if (this.getSetting('share_position') === true && Number.isFinite(r.location.lat) && Number.isFinite(r.location.lon)) {
+          out.lat = Math.round(r.location.lat * 100000) / 100000; // v1.6.0: position kept only when shared (5 decimals ~1 m)
+          out.lon = Math.round(r.location.lon * 100000) / 100000;
+        }
       }
+      if (this.getSetting('share_position') !== true) { delete out.lat; delete out.lon; } // v1.6.0: off = nothing kept
       // pre-heat
       if (r.climate) {
         out.preheatRunning = !!r.climate.running;                // pre-heat running yes / no
@@ -1433,6 +1505,9 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
         locked: g.locked === true,                               // v1.1: yes / no
         lock_known: g.locked === true || g.locked === false,     // v1.1: false = car sent no lock state (do not read as unlocked)
         open: String(g.openText || ''),                          // v1.1: open doors / windows, "all closed", '' = unknown
+        data_age_min: n(this._ageMin(g.carAt), 0),               // v1.6.0: minutes since the car's report (0 = unknown)
+        latitude: this.getSetting('share_position') === true ? n(g.lat, 5) : 0, // v1.6.0: only when shared, else 0
+        longitude: this.getSetting('share_position') === true ? n(g.lon, 5) : 0,
       };
       // fire "Car data was read" with these tokens
       if (this.driver.readTrigger) this.driver.readTrigger.trigger(this, tokens).catch((e) => this.error('Toyota trigger failed:', e.message));

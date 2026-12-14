@@ -95,5 +95,8 @@
       "preheat_stop": "Eelsoojenduse peatamine"
     },
     "error": "__cmd__: ebaõnnestus __s__ s pärast (__src__, __time__)"
+  },
+  "set": {
+    "range": "Vali __min__ kuni __max__ minutit."
   }
 }

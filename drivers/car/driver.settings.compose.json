@@ -69,7 +69,18 @@
           "en": "m"
         },
         "hint": {
-          "en": "The car counts as at home when its last parked position is within this distance of your Homey's location."
+          "en": "The car counts as at home when its last parked position is within this distance of your Homey's location. When the car sends no position, the last known value stays (the tag 'Position known' is then no)."
+        }
+      },
+      {
+        "id": "share_position",
+        "type": "checkbox",
+        "label": {
+          "en": "Position in Flows"
+        },
+        "value": false,
+        "hint": {
+          "en": "Off: the car's position is only used for 'Distance from home' and 'At home', and is not kept. On: the tags Latitude and Longitude of 'Car data was read' carry the car's last parked position (for example for a map link in a notification)."
         }
       },
       {

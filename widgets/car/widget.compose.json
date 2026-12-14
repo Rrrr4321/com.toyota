@@ -1,0 +1,17 @@
+{
+  "name": {
+    "en": "Toyota"
+  },
+  "height": 150,
+  "devices": {
+    "type": "app",
+    "singular": true
+  },
+  "settings": [],
+  "api": {
+    "getCar": {
+      "method": "GET",
+      "path": "/"
+    }
+  }
+}

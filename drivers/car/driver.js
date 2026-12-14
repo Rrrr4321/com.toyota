@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - drivers/car/driver.js - pairing + Repair + flow cards - v1.5.0 - 2026-12-14 13:00
+// Toyota (com.toyota) - drivers/car/driver.js - pairing + Repair + flow cards - v1.6.0 - 2026-12-14 15:00
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: the "Car" devices of this app (one device per car on a MyToyota Europe account).
@@ -9,6 +9,8 @@
 //   other car one more login while the password is still in memory) and no password. Repair (login_credentials):
 //   log in again or with another account; the car must be on that account. Every other car of this app on the same
 //   account gets its own fresh login in the same Repair, so one Repair fixes them all.
+// - v1.6.0: condition "The car's data is older than" (device.dataAgeMin), actions "Read the car every" / "Check the
+//   locks every" (device.setReadInterval).
 // - Flow cards: conditions "at home" / "charging" / "pre-heat running" / "locked" (v1.1), actions "Start pre-heat" /
 //   "Stop pre-heat" (v1.2, device.preheatCommand - wakes the car, guarded there), action "Read the car now",
 //   device triggers "Car data was read" and "Reading the car failed" (fired by device.js).
@@ -39,6 +41,7 @@
 //   car apps (MySkoda, Volvo, the other MyToyota app): tokens only, Repair to log in again.
 //   Second-agent review same day: after a failed extra login no further password is sent (pairing + Repair); pairing
 //   works the extra logins out once per session (a second list_devices call sends nothing).
+// - v1.6.0 (14 Dec 2026 15:00, Rene "do all" after the forum study): data_older, set_interval, set_lock_interval.
 // ------------------------------------------------------------------------
 // User Config:
 // (none)
@@ -84,6 +87,13 @@ class ToyotaCarDriver extends Homey.Driver {                    // the car drive
     this.homey.flow.getActionCard('charge_timer')              // v1.3: the car's next charge time
       .registerRunListener(async ({ device, day, type, start, end }) => { await device.carCommand('charge_timer',
         { reservation: { day, chargeType: type, start, end } }); return true; }); // card args -> reservation (checked in device.js)
+    // v1.6.0 condition: the car's last report is older than N minutes (no report yet = older)
+    this.homey.flow.getConditionCard('data_older')
+      .registerRunListener(async ({ device, minutes }) => { const a = device.dataAgeMin(); return a === null || a > Number(minutes); });
+    this.homey.flow.getActionCard('set_interval')                // v1.6.0 action: device setting "Read every"
+      .registerRunListener(async ({ device, minutes }) => device.setReadInterval('interval', minutes));
+    this.homey.flow.getActionCard('set_lock_interval')           // v1.6.0 action: device setting "Lock check every"
+      .registerRunListener(async ({ device, minutes }) => device.setReadInterval('lock_interval', minutes));
     this.homey.flow.getActionCard('read_now')                    // action: read the car now (cached, never wakes it)
       .registerRunListener(async ({ device }) => {                // runs one manual read
         const r = await device.manualRead();                     // one read now

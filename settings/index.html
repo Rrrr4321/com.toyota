@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<!-- Toyota (com.toyota) - settings/index.html - app diagnostics page - v1.6.0 - 2026-12-14 15:00 -->
+<!-- Key Features: the app's settings page (Homey app > Toyota > Configure). Read only: shows each car's state from
+     GET /diagnostics (api.js -> app.getDiagnostics -> device.diagnostics): last read, login state, waits, settings,
+     newest 5 commands. No e-mail, password, tokens or position are in it, so the text can be shared for support. -->
+<!-- Arguments: none (Homey injects the Homey object and calls onHomeyReady). -->
+<!-- Version Review: v1.6.0 (14 Dec 2026 15:00, Rene "do all" after the forum study of other car apps): first version. -->
+<!-- User Config: none -->
+<html>
+<head>
+  <style>
+    /* page layout - target: Homey app settings view */
+    body { font-family: -apple-system, Roboto, sans-serif; }
+    .car { margin: 0 0 14px 0; padding: 10px; border-radius: 8px; background: rgba(127, 127, 127, 0.08); }
+    .car h2 { font-size: 16px; margin: 0 0 6px 0; }
+    .row { font-size: 14px; line-height: 1.5; }
+    .bad { color: #c0392b; }
+    pre { font-size: 11px; white-space: pre-wrap; word-break: break-all; max-height: 260px; overflow: auto;
+      background: rgba(127, 127, 127, 0.08); padding: 8px; border-radius: 6px; user-select: all; }
+  </style>
+</head>
+<body>
+  <header class="homey-header">
+    <h1 class="homey-title">Diagnostics</h1>
+    <p class="homey-subtitle">The state of each car, for support. It holds no e-mail, password, login tokens or position.</p>
+  </header>
+  <div id="cars">Loading...</div>
+  <p class="row">To share it: tap the text below to select it all, copy it, and paste it in the forum topic or a GitHub issue.</p>
+  <pre id="raw"></pre>
+  <button class="homey-button-secondary-full" id="reload">Refresh</button>
+  <script>
+    // esc - HTML-safe text of any value
+    function esc(v) { return String(v === null || v === undefined ? '-' : v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]); }
+    // show - render the diagnostics answer d (one block per car + the raw text)
+    function show(d) {
+      const cars = (d && d.cars) || [];                                    // cars of this app
+      document.getElementById('cars').innerHTML = cars.length ? cars.map((c) => {
+        const lt = c.lastTry || {}; const lg = c.login || {}; const w = c.waits || {}; // parts of one car
+        return '<div class="car"><h2>' + esc(c.name) + ' <small>' + esc(c.vin) + '</small></h2>'
+          + '<div class="row' + (lt.ok ? '' : ' bad') + '">Last read: ' + (lt.ok ? 'OK' : 'failed') + ' at ' + esc(lt.at)
+          + (lt.ok ? '' : ' - ' + esc(lt.code) + ': ' + esc(lt.error)) + '</div>'
+          + '<div class="row">Car last reported: ' + esc(c.carReported) + ' (' + esc(c.dataAgeMin) + ' min ago)</div>'
+          + '<div class="row' + (lg.blocked || !lg.hasLogin ? ' bad' : '') + '">Login: ' + (lg.blocked ? 'blocked - use Repair' : (lg.hasLogin ? 'OK' : 'missing - use Repair'))
+          + ', valid until ' + esc(lg.loginUntil) + '</div>'
+          + '<div class="row">Failures in a row: ' + esc(w.failsInRow) + '</div></div>';
+      }).join('') : 'No cars added yet.';
+      document.getElementById('raw').textContent = JSON.stringify(d, null, 1); // full answer for support
+    }
+    // load - one GET /diagnostics (read only)
+    function load() {
+      Homey.api('GET', '/diagnostics', null, (err, d) => {
+        if (err) { document.getElementById('cars').textContent = 'Could not read: ' + err; return; } // show the error
+        show(d);
+      });
+    }
+    // onHomeyReady - Homey calls this when the page may talk to the app
+    function onHomeyReady(Homey) {
+      window.Homey = Homey;                                                // keep for load()
+      document.getElementById('reload').addEventListener('click', load);   // Refresh button
+      load();                                                              // first load
+      Homey.ready();                                                       // page is ready to show
+    }
+  </script>
+</body>
+</html>

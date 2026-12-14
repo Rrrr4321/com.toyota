@@ -1,4 +1,7 @@
 {
+  "1.6.0": {
+    "en": "New: a dashboard widget for your car; the Flow condition 'The car's data is older than ... minutes' and the tag 'Data age'; Flow actions to change how often the car and its locks are read; an optional setting to give the car's parked position (latitude / longitude) to your Flows (off by default); a diagnostics page under the app's settings to share for support."
+  },
   "1.5.1": {
     "en": "Your MyToyota password is no longer kept on the Homey: the app keeps only the login tokens Toyota gives it. Cars added earlier move over by themselves. To log in again or use another account, choose Repair for the device. The page before the login now says this too."
   },

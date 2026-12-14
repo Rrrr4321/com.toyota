@@ -1,6 +1,6 @@
 {
   "id": "com.toyota",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "compatibility": ">=12.4.5",
   "sdk": 3,
   "runtime": "nodejs",
@@ -61,6 +61,10 @@
     "getCommands": {
       "method": "GET",
       "path": "/commands"
+    },
+    "getDiagnostics": {
+      "method": "GET",
+      "path": "/diagnostics"
     }
   }
 }

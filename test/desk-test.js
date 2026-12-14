@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - test/desk-test.js - desk test with a fake Homey + fake Toyota cloud - v1.5.0 - 2026-12-14 13:00
+// Toyota (com.toyota) - test/desk-test.js - desk test with a fake Homey + fake Toyota cloud - v1.6.0 - 2026-12-14 15:00
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: drivers/car (driver.js + device.js) + lib/toyota.js on the desk (no network, no Homey).
@@ -37,6 +37,9 @@
 //   older device moves over, refresh refused = relogin (no password, no call), server error keeps the tokens, Repair
 //   (wrong login, wrong car, good login + the other car of the account, Repair during a read), no secrets kept.
 //   Review same day: 24l-24n (no second password at pairing, stop after a failed extra login, no password once moved).
+// - v1.6.0 (14 Dec 2026 15:00, Rene "do all" after the forum study): fake condition / action cards keep their run
+//   listeners; 23m = 22 tags (data_age_min, latitude, longitude); section 25 data age condition + tag, position off /
+//   on, read interval actions, diagnostics without login data, widget values, manifest (widget, settings page, route).
 // ------------------------------------------------------------------------
 // User Config:
 const HOME = { lat: 52.0, lon: 5.0 };     // fake Homey location (target: fake geolocation)
@@ -153,8 +156,8 @@ function makeHomey() {
     flow: {
       getDeviceTriggerCard: (id) => ({ trigger: async (dev, t, st) => { fired[id].push(st ? { tokens: t, state: st } : t); }, // v1.4.5: state kept when given
         registerRunListener(fn) { runs[id] = fn; return this; } }),
-      getConditionCard: () => ({ registerRunListener: () => {} }),
-      getActionCard: () => ({ registerRunListener: () => {} }),
+      getConditionCard: (id) => ({ registerRunListener(fn) { runs[id] = fn; return this; } }), // v1.6.0: listener kept
+      getActionCard: (id) => ({ registerRunListener(fn) { runs[id] = fn; return this; } }),
     },
     geolocation: { getLatitude: () => HOME.lat, getLongitude: () => HOME.lon },
     clock: { getTimezone: () => 'Europe/Amsterdam' },
@@ -905,7 +908,7 @@ async function makeDevice(homey, driver, paired) {
     assert.ok(c && c.insights === true, k); assert.deepStrictEqual(Object.keys(c.title), ['en']); assert.ok(!/[()]/.test(c.title.en), k); assert.ok(!drv.capabilities.includes(k), k); }));
   check('23l manifest: fuel cards only for cars with the capability', () => ['toyota_fuel_changed', 'fuel_below', 'toyota_fuel_range_changed', 'toyota_warnings_changed'].forEach((id) => {
     const t = manifest.flow.triggers.find((x) => x.id === id); assert.ok(t, id); assert.ok(/capabilities=toyota_(fuel|fuel_range|warnings)/.test(t.args.find((a) => a.type === 'device').filter), id); }));
-  check('23m car_read tokens unchanged (no new tokens)', () => assert.strictEqual(tokenDefs.length, 19));
+  check('23m car_read tokens: 19 + 3 of v1.6.0 (data age, latitude, longitude)', () => assert.strictEqual(tokenDefs.length, 22));
   cloud.hybrid2 = false; cloud.fuel = null; cloud.fuelKm = null; cloud.warn = null;
 
   // 24 - v1.5.0 tokens only, no password kept
@@ -986,6 +989,42 @@ async function makeDevice(homey, driver, paired) {
   O1.settings.password = 'pw1';
   check('24n loginId set: no password for the client', () => assert.strictEqual(O1.d._pw(), ''));
   O1.settings.password = '';
+
+  // 25 - v1.6.0 forum wishes: data age, position, read interval actions, diagnostics, widget
+  const S25 = await makeDevice(homey, driver, list[0]); S25.d.getName = () => 'Silver';
+  S25.store.tokens = { ...A.store.tokens }; S25.store.tokensKey = S25.d._loginKey();
+  cloud.elAt = new Date(Date.now() - 40 * 60000).toISOString(); S25.store.triedAt = 0;   // car reported 40 min ago
+  await S25.d.read('test'); const t25 = homey.fired.car_read[homey.fired.car_read.length - 1];
+  const c30 = await homey.runs.data_older({ device: S25.d, minutes: 30 }); const c60 = await homey.runs.data_older({ device: S25.d, minutes: 60 });
+  check('25a data age 40 min: tag, condition older than 30 yes / 60 no', () => { assert.ok(Math.abs(t25.data_age_min - 40) <= 1, t25.data_age_min); assert.strictEqual(c30, true); assert.strictEqual(c60, false); });
+  const N25 = await makeDevice(homey, driver, { data: { id: 'VIN1' }, settings: { username: 'x@example.com', vin: 'VIN1' } });
+  const cNo = await homey.runs.data_older({ device: N25.d, minutes: 5 });
+  check('25a no values yet counts as older', () => assert.strictEqual(cNo, true));
+  check('25b position off (default): latitude / longitude 0, nothing kept', () => { assert.strictEqual(t25.latitude, 0); assert.strictEqual(t25.longitude, 0); assert.ok(S25.store.good.lat === null || S25.store.good.lat === undefined); });
+  S25.settings.share_position = true; S25.store.triedAt = 0; await S25.d.read('test'); const t25b = homey.fired.car_read[homey.fired.car_read.length - 1];
+  check('25b position on: tags carry the parked position', () => { assert.strictEqual(t25b.latitude, Math.round(cloud.lat * 100000) / 100000); assert.strictEqual(t25b.longitude, Math.round(cloud.lon * 100000) / 100000); });
+  S25.settings.share_position = false; S25.store.triedAt = 0; await S25.d.read('test');
+  check('25b switched off again: position dropped from the store', () => assert.ok(S25.store.good.lat === undefined || S25.store.good.lat === null));
+  await homey.runs.set_interval({ device: S25.d, minutes: 60 }); await homey.runs.set_lock_interval({ device: S25.d, minutes: 5 });
+  let e25 = null; try { await homey.runs.set_interval({ device: S25.d, minutes: 5 }); } catch (x) { e25 = x; }
+  check('25c actions set the read / lock intervals; out of range refused with the range', () => { assert.strictEqual(S25.settings.interval, 60); assert.strictEqual(S25.settings.lock_interval, 5);
+    assert.ok(e25 && e25.message.includes('15') && e25.message.includes('240'), e25 && e25.message); });
+  const dg = S25.d.diagnostics(); const dgs = JSON.stringify(dg);
+  check('25d diagnostics: state shown, no e-mail / password / tokens / full VIN / position', () => { assert.strictEqual(dg.lastTry.ok, true); assert.strictEqual(dg.vin, '...' + 'VIN1'.slice(-6));
+    ['user@example.com', 'pw1', S25.store.tokens.accessToken === 'A' ? 'accessToken' : 'x', S25.store.tokens.refreshToken, 'lat', 'lon'].forEach((x) => assert.ok(!dgs.includes('"' + x + '"') && !dgs.includes(x === 'lat' || x === 'lon' ? '"' + x + '":' : x), x)); });
+  const App25 = require('../app.js'); const app25 = new App25(); S25.d.getId = () => 'dev-25';
+  app25.homey = { drivers: { getDriver: () => ({ getDevices: () => [S25.d] }) }, manifest: { version: '1.6.0' } };
+  const w1 = await app25.getWidgetCar('dev-25'); const w2 = await app25.getWidgetCar('other');
+  app25.homey.drivers.getDriver = () => ({ getDevices: () => [S25.d, N25.d] }); const w3 = await app25.getWidgetCar('other');
+  const dAll = await app25.getDiagnostics();
+  check('25e widget: chosen car values; unknown id with one car = that car; with two = not found', () => { assert.strictEqual(w1.found, true); assert.strictEqual(w1.battery, S25.caps.measure_battery);
+    assert.strictEqual(w2.found, true); assert.strictEqual(w3.found, false); });
+  check('25e app diagnostics: version + both cars', () => { assert.strictEqual(dAll.version, '1.6.0'); assert.strictEqual(dAll.cars.length, 2); });
+  check('25f manifest: widget car (app devices, one car), preview images, settings page, diagnostics route', () => { const w = manifest.widgets && manifest.widgets.car;
+    assert.ok(w); assert.deepStrictEqual(w.devices, { type: 'app', singular: true }); assert.ok(fs.existsSync(path.join(__dirname, '..', 'widgets', 'car', 'preview-light.png')));
+    assert.ok(fs.existsSync(path.join(__dirname, '..', 'settings', 'index.html'))); assert.deepStrictEqual(manifest.api.getDiagnostics, { method: 'GET', path: '/diagnostics' }); });
+  cloud.elAt = '2026-11-28T20:00:00Z';
+
   let e24k = null; const c24k = cloud.calls.length; try { await createToyota({ username: 'u', password: '', request }).readElectric(); } catch (x) { e24k = x; }
   check('24k lib: no password = relogin before any request', () => { assert.strictEqual(e24k && e24k.code, 'relogin'); assert.strictEqual(cloud.calls.length, c24k); });
 

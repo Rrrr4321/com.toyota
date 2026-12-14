@@ -1,7 +1,7 @@
 {
   "_comment": "This file is generated. Please edit .homeycompose/app.json instead.",
   "id": "com.toyota",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "compatibility": ">=12.4.5",
   "sdk": 3,
   "runtime": "nodejs",
@@ -62,6 +62,10 @@
     "getCommands": {
       "method": "GET",
       "path": "/commands"
+    },
+    "getDiagnostics": {
+      "method": "GET",
+      "path": "/diagnostics"
     }
   },
   "flow": {
@@ -226,6 +230,30 @@
               "en": "Open doors / windows"
             },
             "example": "all closed"
+          },
+          {
+            "name": "data_age_min",
+            "type": "number",
+            "title": {
+              "en": "Data age (min)"
+            },
+            "example": 12
+          },
+          {
+            "name": "latitude",
+            "type": "number",
+            "title": {
+              "en": "Latitude"
+            },
+            "example": 52.1
+          },
+          {
+            "name": "longitude",
+            "type": "number",
+            "title": {
+              "en": "Longitude"
+            },
+            "example": 5.1
           }
         ],
         "args": [
@@ -664,6 +692,38 @@
             "filter": "driver_id=car"
           }
         ]
+      },
+      {
+        "id": "data_older",
+        "title": {
+          "en": "The car's data !{{is|is not}} older than"
+        },
+        "titleFormatted": {
+          "en": "The car's data !{{is|is not}} older than [[minutes]] minutes"
+        },
+        "hint": {
+          "en": "Counts from 'Car last reported': when the car itself last sent its values to the Toyota cloud. Use it to skip a decision on old values, for example before starting to charge. No values yet counts as older."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=car"
+          },
+          {
+            "name": "minutes",
+            "type": "number",
+            "min": 1,
+            "max": 1440,
+            "step": 1,
+            "placeholder": {
+              "en": "30"
+            },
+            "title": {
+              "en": "Minutes"
+            }
+          }
+        ]
       }
     ],
     "actions": [
@@ -1001,6 +1061,70 @@
             "filter": "driver_id=car"
           }
         ]
+      },
+      {
+        "id": "set_interval",
+        "title": {
+          "en": "Read the car every"
+        },
+        "titleFormatted": {
+          "en": "Read the car every [[minutes]] minutes"
+        },
+        "hint": {
+          "en": "Changes the device setting 'Read every' (15-240 minutes), for example less often at night. Reading never wakes the car."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=car"
+          },
+          {
+            "name": "minutes",
+            "type": "number",
+            "min": 15,
+            "max": 240,
+            "step": 1,
+            "placeholder": {
+              "en": "15"
+            },
+            "title": {
+              "en": "Minutes"
+            }
+          }
+        ]
+      },
+      {
+        "id": "set_lock_interval",
+        "title": {
+          "en": "Check the locks every"
+        },
+        "titleFormatted": {
+          "en": "Check the locks every [[minutes]] minutes"
+        },
+        "hint": {
+          "en": "Changes the device setting 'Lock check every' (1-15 minutes). The lock check reads the car's last report; it never wakes the car."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=car"
+          },
+          {
+            "name": "minutes",
+            "type": "number",
+            "min": 1,
+            "max": 15,
+            "step": 1,
+            "placeholder": {
+              "en": "1"
+            },
+            "title": {
+              "en": "Minutes"
+            }
+          }
+        ]
       }
     ]
   },
@@ -1195,7 +1319,18 @@
                 "en": "m"
               },
               "hint": {
-                "en": "The car counts as at home when its last parked position is within this distance of your Homey's location."
+                "en": "The car counts as at home when its last parked position is within this distance of your Homey's location. When the car sends no position, the last known value stays (the tag 'Position known' is then no)."
+              }
+            },
+            {
+              "id": "share_position",
+              "type": "checkbox",
+              "label": {
+                "en": "Position in Flows"
+              },
+              "value": false,
+              "hint": {
+                "en": "Off: the car's position is only used for 'Distance from home' and 'At home', and is not kept. On: the tags Latitude and Longitude of 'Car data was read' carry the car's last parked position (for example for a map link in a notification)."
               }
             },
             {
@@ -1546,6 +1681,26 @@
       ]
     }
   ],
+  "widgets": {
+    "car": {
+      "name": {
+        "en": "Toyota"
+      },
+      "height": 150,
+      "devices": {
+        "type": "app",
+        "singular": true
+      },
+      "settings": [],
+      "api": {
+        "getCar": {
+          "method": "GET",
+          "path": "/"
+        }
+      },
+      "id": "car"
+    }
+  },
   "capabilities": {
     "toyota_at_home": {
       "type": "boolean",

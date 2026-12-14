@@ -1,9 +1,12 @@
-// Toyota (com.toyota) - app.js - app entry + command record API - v1.4.6 - 2026-12-03 19:00
+// Toyota (com.toyota) - app.js - app entry + command record + diagnostics API - v1.6.0 - 2026-12-14 15:00
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: this app. Every car is a device (drivers/car) that reads itself.
 // - v1.4: getCommands(query) - the command records of every car (device store cmdLog, newest last), for the app API
 //   GET /api/app/com.toyota/commands (api.js). Read only; it sends nothing to Toyota.
+// - v1.6.0: getDiagnostics() - app version + each car's diagnostics (device.diagnostics: no login data) for
+//   GET /api/app/com.toyota/diagnostics and the app's diagnostics page (settings/index.html).
+// - v1.6.0: getWidgetCar(id) - the values of one car for the dashboard widget (from its capabilities, read only).
 // ------------------------------------------------------------------------
 // Arguments:
 // - getCommands(query): query.limit (optional, 1-50) = only the newest N records per car.
@@ -16,6 +19,8 @@
 // - v1.4.6 (3 Dec 2026 19:00, DESK, numbered by the release owner; ships with the next store release, Rene via POC after a forum tip): Homey's memory / CPU warning events
 //   (this.homey 'memwarn' / 'cpuwarn', sent before Homey stops the app) -> one app log line with the warning count / limit
 //   and this app's own memory (RSS + heap MB), so a silent restart can be traced in the app log.
+// - v1.6.0 (14 Dec 2026 15:00, Rene "do all" after the forum study of other car apps): + getDiagnostics,
+//   + getWidgetCar for the dashboard widget "Toyota" (widgets/car).
 // ------------------------------------------------------------------------
 // User Config:
 // API_LIMIT - target: the app API GET /commands - records per car at most (the device keeps the same number)
@@ -56,6 +61,37 @@ class ToyotaApp extends Homey.App {                              // the app itse
     });
     // the API answer: app id, installed version, server time, cars
     return { app: 'com.toyota', version: this.homey.manifest ? this.homey.manifest.version : null, now: new Date().toISOString(), cars };
+  }
+
+  // ------------------------------------------------------------------------
+  // getDiagnostics - v1.6.0: { app, version, now, memoryMb, cars: [device.diagnostics()] }; never throws for one car
+  // ------------------------------------------------------------------------
+  async getDiagnostics() {
+    let devices = [];                                            // car devices of this app
+    try { devices = this.homey.drivers.getDriver('car').getDevices(); } catch (e) { devices = []; } // no driver yet = no cars
+    let memoryMb = null;                                         // this app's memory (RSS MB)
+    try { memoryMb = Math.round(process.memoryUsage().rss / 104857.6) / 10; } catch (e) { memoryMb = null; }
+    const cars = devices.map((d) => (typeof d.diagnostics === 'function' ? d.diagnostics() : { name: '?' })); // per car
+    return { app: 'com.toyota', version: this.homey.manifest ? this.homey.manifest.version : null, now: new Date().toISOString(), memoryMb, cars };
+  }
+
+  // ------------------------------------------------------------------------
+  // getWidgetCar - v1.6.0: one car's values for the widget; id = Homey device id (unknown id + one car = that car).
+  // Returns { found: false } when no car matches. Read only (capability values), never calls Toyota.
+  // ------------------------------------------------------------------------
+  async getWidgetCar(id) {
+    let devices = [];                                            // car devices of this app
+    try { devices = this.homey.drivers.getDriver('car').getDevices(); } catch (e) { devices = []; }
+    const idOf = (d) => { try { return typeof d.getId === 'function' ? d.getId() : (d.id || d.__id || null); } catch (e) { return null; } }; // Homey device id
+    let d = devices.find((x) => idOf(x) === id);                 // the chosen car
+    const matched = !!d;                                         // true = the widget's id matched a car (live check: getId is not in the SDK docs)
+    if (!d && devices.length === 1) d = devices[0];              // one car: that one
+    if (!d) return { found: false };
+    const v = (c) => (d.hasCapability(c) ? d.getCapabilityValue(c) : null); // capability value or null
+    return { found: true, matched, name: d.getName(), battery: v('measure_battery'), rangeKm: v('toyota_range'), fuel: v('toyota_fuel'),
+      fuelRangeKm: v('toyota_fuel_range'), charging: v('toyota_charging'), locked: v('toyota_locked'), open: v('toyota_open'),
+      preheat: v('toyota_preheat'), atHome: v('toyota_at_home'), reported: v('toyota_car_reported'), readStatus: v('toyota_read_status'),
+      dataAgeMin: typeof d.dataAgeMin === 'function' ? d.dataAgeMin() : null };
   }
 }
 

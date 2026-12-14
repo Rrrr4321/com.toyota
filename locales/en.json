@@ -95,5 +95,8 @@
       "preheat_stop": "Stop pre-heat"
     },
     "error": "__cmd__: failed after __s__ s (__src__, __time__)"
+  },
+  "set": {
+    "range": "Choose between __min__ and __max__ minutes."
   }
 }
