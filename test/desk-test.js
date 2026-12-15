@@ -1146,6 +1146,85 @@ async function makeDevice(homey, driver, paired) {
   let e24k = null; const c24k = cloud.calls.length; try { await createToyota({ username: 'u', password: '', request }).readElectric(); } catch (x) { e24k = x; }
   check('24k lib: no password = relogin before any request', () => { assert.strictEqual(e24k && e24k.code, 'relogin'); assert.strictEqual(cloud.calls.length, c24k); });
 
+  const urban = await makeDevice(homey, driver, list[0]);
+  urban.store.tokens = { ...A.store.tokens };
+  urban.store.tokensKey = urban.d._loginKey();
+  const model = "Urban Cruiser - NG '25";
+  const car = { modelName: model, carlineName: 'Urban Cruiser', evVehicle: false,
+    extendedCapabilities: { chargeNowCapable: true, evBattery: false, batteryStatus: false } };
+  let statusCode = 200;
+  urban.d.request = async (o) => {
+    const response = await request(o);
+    if (o.url.includes('/v1/vehicle/electric/status')) {
+      if (statusCode !== 200) return { status: statusCode, headers: {}, text: '{}' };
+      return { ...response, text: JSON.stringify({ payload: { batteryLevel: 57, evRange: { value: 204, unit: 'km' },
+        chargingStatus: 'charging', lastUpdateTimestamp: cloud.elAt } }) };
+    }
+    if (!o.url.includes('/v2/vehicle/guid')) return response;
+    const body = JSON.parse(response.text);
+    Object.assign(body.payload[0], car);
+    return { ...response, text: JSON.stringify(body) };
+  };
+  const cached = ['GET /v2/vehicle/guid', 'GET /v3/telemetry', 'GET /v1/location',
+    'GET /v1/vehicle/climate-status', 'GET /v1/vehicle/status'];
+  const start = cloud.calls.length;
+  const urbanRead = await urban.d.read('test');
+  check('Urban Cruiser NG 25 reads cached electric status once without waking the car', () => {
+    assert.deepStrictEqual(cloud.calls.slice(start), [...cached, 'GET /v1/vehicle/electric/status']);
+    assert.strictEqual(urbanRead.electric, true);
+    assert.strictEqual(urban.caps.measure_battery, 57);
+    assert.strictEqual(urban.caps.toyota_range, 204);
+    assert.strictEqual(urban.caps.toyota_charging, true);
+    assert.strictEqual(urbanRead.carAt, cloud.elAt);
+  });
+  statusCode = 404;
+  cloud.odo += 10;
+  const fallback = await urban.d.read('test');
+  check('Urban Cruiser electric status unavailable keeps battery and range while updating odometer', () => {
+    assert.strictEqual(fallback.ok, true);
+    assert.strictEqual(urban.caps.toyota_odometer, cloud.odo);
+    assert.strictEqual(urban.caps.measure_battery, 57);
+    assert.strictEqual(urban.caps.toyota_range, 204);
+    assert.deepStrictEqual(fallback.extraErrors, ['/v1/vehicle/electric/status: http']);
+  });
+  statusCode = 202;
+  const missing = await urban.d.read('test');
+  check('Urban Cruiser missing status is reported without losing battery', () => {
+    assert.strictEqual(missing.ok, true);
+    assert.strictEqual(urban.caps.measure_battery, 57);
+    assert.deepStrictEqual(missing.extraErrors, ['/v1/vehicle/electric/status: missing']);
+  });
+  statusCode = 200;
+  for (const [name, capable] of [["Urban Cruiser - NG '26", false], ['Urban Cruiser - NG', undefined]]) {
+    car.modelName = name;
+    car.extendedCapabilities.chargeNowCapable = capable;
+    const before = cloud.calls.length;
+    const result = await urban.d.read('test');
+    check(name + ' uses the fallback independently of remote charging support', () => {
+      assert.strictEqual(result.batteryPct, 57);
+      assert.deepStrictEqual(cloud.calls.slice(before), [...cached, 'GET /v1/vehicle/electric/status']);
+    });
+  }
+  for (const name of ['Urban Cruiser', 'Urban Cruiser - NGX', 'Other', null]) {
+    car.modelName = name;
+    const before = cloud.calls.length;
+    const result = await urban.d.read('test');
+    check('No electric request for non-matching model ' + name, () => {
+      assert.strictEqual(result.electric, false);
+      assert.deepStrictEqual(cloud.calls.slice(before), cached);
+    });
+  }
+  car.modelName = model;
+  for (const flag of [true, undefined]) {
+    car.evVehicle = flag;
+    const before = cloud.calls.length;
+    const result = await urban.d.read('test');
+    check('Urban Cruiser NG follows normal EV read order when evVehicle is ' + flag, () => {
+      assert.strictEqual(result.batteryPct, 57);
+      assert.deepStrictEqual(cloud.calls.slice(before), [cached[0], 'GET /v1/vehicle/electric/status', ...cached.slice(1)]);
+    });
+  }
+
   console.log('passed', passed, 'failed', failed);
   process.exit(failed ? 1 : 0);
 })();
