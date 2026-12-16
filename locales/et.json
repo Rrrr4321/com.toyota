@@ -105,5 +105,9 @@
   },
   "set": {
     "range": "Vali __min__ kuni __max__ minutit."
+  },
+  "tl": {
+    "stale": "Autolt pole üle 24 tunni uusi andmeid tulnud. Kontrolli MyToyota rakenduses, et auto ühendatud teenused on aktiivsed.",
+    "cmd": "__cmd__ ei õnnestunud: __why__"
   }
 }

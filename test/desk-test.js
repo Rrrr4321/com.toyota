@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - test/desk-test.js - desk test with a fake Homey + fake Toyota cloud - v1.8.1 - 2026-12-16 12:20
+// Toyota (com.toyota) - test/desk-test.js - desk test with a fake Homey + fake Toyota cloud - v1.9.0 - 2026-12-16 18:40
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: drivers/car (driver.js + device.js) + lib/toyota.js on the desk (no network, no Homey).
@@ -43,6 +43,8 @@
 // - v1.7.0-v1.8.0 (14 Dec 2026): sections 26-28 (two accounts; fresh data, charging speed, trips; car's own picture).
 // - v1.8.1 (16 Dec 2026, pull request #1 by late4marshmellow): 11 Urban Cruiser NG checks (electric status read for a
 //   car marked not electric, failure keeps last values, other models unchanged).
+// - v1.9.0 (16 Dec 2026, Rene decision A): section 30 timeline notices (once per state, clear, day cap, daily limit
+//   once per day, login refusal and Flow command refusal notify, a button press does not); fake homey.notifications.
 // ------------------------------------------------------------------------
 // User Config:
 const HOME = { lat: 52.0, lon: 5.0 };     // fake Homey location (target: fake geolocation)
@@ -156,8 +158,10 @@ function tr(key, vars) {
 function makeHomey() {
   const fired = { car_read: [], read_failed: [], command_done: [], fuel_below: [], trip_ended: [] }; // v1.7.0 + trip_ended // trigger calls per card (v1.4.5: + fuel_below)
   const runs = {};                                                // v1.4.5: run listener per trigger card
+  const notes = [];                                               // v1.9.0: timeline notices sent
   return {
-    fired, runs,
+    fired, runs, notes,
+    notifications: { createNotification: async (o) => { notes.push(o); } }, // v1.9.0 fake timeline
     __: tr,
     i18n: { getLanguage: () => FAKE.lang },                       // v1.4 Homey language (auto)
     flow: {
@@ -183,7 +187,7 @@ async function makeDevice(homey, driver, paired) {
   const warn = { text: null };                              // device warning
   Object.assign(d, {
     homey, driver, request,
-    getSetting: (k) => settings[k], getData: () => paired.data,
+    getSetting: (k) => settings[k], getData: () => paired.data, getName: () => 'Car', // v1.9.0: name for timeline notices
     setSettings: async (o) => { Object.assign(settings, o); },  // v1.5.0 fake
     getStoreValue: (k) => store[k], setStoreValue: async (k, v) => { store[k] = v; }, unsetStoreValue: async (k) => { delete store[k]; },
     removed: [], hasCapability(k) { return !this.removed.includes(k) && (!FUEL_CAPS.includes(k) || this.added.includes(k)); }, removeCapability: async function (k) { this.removed.push(k); }, // v1.4.2 fake
@@ -1227,6 +1231,35 @@ async function makeDevice(homey, driver, paired) {
       assert.deepStrictEqual(cloud.calls.slice(before), [cached[0], 'GET /v1/vehicle/electric/status', ...cached.slice(1)]);
     });
   }
+
+  // 30 v1.9.0: Homey timeline notices (Rene decision A: no app setting, Homey's own per-app switch)
+  check('30a login refusal (section 6) gave a timeline notice with the car name', () => {
+    assert.ok(homey.notes.some((n) => n.excerpt === 'Car: ' + EN.warn.login)); });
+  const TL = await makeDevice(homey, driver, list[0]); TL.store.tlNote = null;
+  const t30n0 = homey.notes.length;
+  await TL.d._note('login', 'x1'); await TL.d._note('login', 'x2');
+  check('30b same state twice = one notice', () => assert.strictEqual(homey.notes.length - t30n0, 1));
+  await TL.d._noteClear(['login']); await TL.d._note('login', 'x3');
+  check('30c after a clear the state notifies again', () => assert.strictEqual(homey.notes.length - t30n0, 2));
+  const t30lim = { message: 'limit', limit: true };
+  await TL.d._noteCmd('horn', 'Horn', t30lim); await TL.d._noteCmd('horn', 'Horn', t30lim);
+  check('30d a daily limit notifies once per command per day', () => {
+    assert.strictEqual(homey.notes.length - t30n0, 3); assert.strictEqual(homey.notes[homey.notes.length - 1].excerpt, 'Car: Horn did not work: limit'); });
+  for (let i = 0; i < 4; i++) await TL.d._noteCmd('lock', 'Lock', { message: 'refused' });
+  check('30e at most ' + 5 + ' notices per car per day', () => assert.strictEqual(homey.notes.length - t30n0, 5));
+  TL.store.tlNote = Object.assign({}, TL.store.tlNote, { day: '2000-01-01' }); await TL.d._noteCmd('horn', 'Horn', t30lim);
+  check('30f a new day: count and limit states start again', () => { assert.strictEqual(homey.notes.length - t30n0, 6); assert.strictEqual(TL.store.tlNote.n, 1); assert.ok(TL.store.tlNote.open.login); });
+  TL.store.tlNote = null; const t30n1 = homey.notes.length;
+  let t30e30 = null; try { TL.settings.allow_open = false; await TL.d.carCommand('unlock', {}); } catch (x) { t30e30 = x; }
+  check('30g a refused Flow command gives one notice', () => { assert.ok(t30e30); assert.strictEqual(homey.notes.length - t30n1, 1); });
+  try { await TL.d.carCommand('unlock', { source: 'button' }); } catch (x) { /* refused */ }
+  check('30h a refused button press gives no notice (the press shows it)', () => assert.strictEqual(homey.notes.length - t30n1, 1));
+  TL.store.tlNote = null; const t30n2 = homey.notes.length;
+  await TL.d._note('stale', 's'); await TL.d._note('stale', 's');      // no news for 24 h, noted on two reads
+  check('30i no news for 24 h notifies once', () => assert.strictEqual(homey.notes.length - t30n2, 1));
+  const t30src30 = fs.readFileSync(path.join(__dirname, '..', 'drivers', 'car', 'device.js'), 'utf8');
+  check('30j notice text is never put in the app log', () => assert.ok(!/this\.log\([^)]*excerpt/.test(t30src30)));
+  check('30k Estonian notice texts exist', () => { assert.ok(ET.tl && ET.tl.stale && ET.tl.cmd.includes('__cmd__') && ET.tl.cmd.includes('__why__')); });
 
   console.log('passed', passed, 'failed', failed);
   process.exit(failed ? 1 : 0);

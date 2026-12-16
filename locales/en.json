@@ -105,5 +105,9 @@
   },
   "set": {
     "range": "Choose between __min__ and __max__ minutes."
+  },
+  "tl": {
+    "stale": "No new data from the car for more than 24 hours. Check in the MyToyota phone app that the car's connected services are active.",
+    "cmd": "__cmd__ did not work: __why__"
   }
 }

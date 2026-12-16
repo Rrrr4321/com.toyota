@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - drivers/car/device.js - one car, read + car commands - v1.8.0 - 2026-12-14 19:40
+// Toyota (com.toyota) - drivers/car/device.js - one car, read + car commands - v1.9.0 - 2026-12-16 18:40
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: one Toyota (by VIN) through the MyToyota Europe cloud (lib/toyota.js; reads never wake the car - only commands, and v1.7.0 fresh_data when the user allows it).
@@ -163,6 +163,11 @@
 // - v1.8.0 (14 Dec 2026 19:40, Rene "each car shows its own picture"): _picture() shows the car's own Toyota picture (link from
 //   the car list, no extra call) in the dashboard widget: store picUrl; same link again = no work; diagnostics show
 //   picture yes / no. (Device-page Artwork, as the Skoda app, was tried on HP23 and is not shown for a car: dropped.)
+// - v1.9.0 (16 Dec 2026 18:40, Rene decision A "use Homey's own switch"): Homey timeline notices (_note) for 5 events:
+//   login refused / new login needed / data refused, reading keeps failing (slow mode), no new car data for 24 h,
+//   a command from a Flow or the automatic lights-off refused or failed, a daily command limit reached. No app
+//   setting: the owner turns them off per app in Homey's Timeline settings. Quiet: a state notice once until it
+//   clears (good read / fresh data), a limit once per command per day, at most TIMELINE.dayMax per car per day.
 // - v1.4.3 (2 Dec 2026 16:30, Rene via POC: App Store review): comments added to every bare line, no code change.
 // - v1.4.2 (1 Dec 2026 16:40, Vahur's button test 16:14 via POC): hazard_off refused by Toyota (HTTP 400
 //   CTP-REMOTE-40006, same for bZ4X users of the HA Toyota integration, pytoyoda/ha_toyota issue 471); the car turned
@@ -297,6 +302,9 @@ const NEW_CAPS = ['toyota_locked', 'toyota_open', 'ev_charging_state', 'alarm_ba
 const FUEL_CAPS = { toyota_fuel: 'fuelPct', toyota_fuel_range: 'fuelRangeKm', toyota_warnings: 'warnCount' };
 // LOW_BATT - target: capability alarm_battery (setting low_battery_pct; 0 = never on); hystPct = off again only this far above
 const LOW_BATT = { dflt: 10, min: 0, max: 50, hystPct: 2 };
+// TIMELINE - target: Homey timeline notices of this car (v1.9.0): at most dayMax per local day; staleMin = car data
+// older than this (minutes) counts as "no news from the car"
+const TIMELINE = { dayMax: 5, staleMin: 24 * 60 };
 // LOCALES - target: the app's own texts per language (setting language: auto / en / et); en = fallback for a missing text
 const LOCALES = { en: require('../../locales/en.json'), et: require('../../locales/et.json') };
 // CMD_LOG - target: this device's store cmdLog + capability toyota_last_command (v1.4 command record); keep = records kept
@@ -626,6 +634,10 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
         await this._set('block', null);                          // a good read: no login block
         await this._set('deniedUntil', 0);                       // no 12 h wait
         await this._set('deniedOverride', false);                // early-try flag cleared
+        await this._noteClear(['login', 'denied', 'backoff']);    // v1.9.0: a good read ends these notice states
+        const age = this._ageMin(out.carAt);                     // v1.9.0: minutes since the car's own last report (null = unknown)
+        if (age !== null && age > TIMELINE.staleMin) await this._note('stale', this._t('tl.stale'));  // no news for 24 h
+        else if (age !== null) await this._noteClear(['stale']); // fresh data again: a later gap gets a new notice
         // app log: the main values of this read
         this.log('Toyota read OK (' + source + '): battery', r.batteryPct + '%, range', r.rangeKm, 'km, car reported', r.carAt,
           (out.extraErrors.length ? '| extra reads failed: ' + out.extraErrors.join(', ') : ''));  // plus the extra reads that failed, if any
@@ -663,6 +675,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
         await this._set('block', key);                           // never retry this login by itself (the one that was sent)
         await this._set('blockWhy', 'login');                    // v1.5.0 review: the reason picks the text
         this.setWarning(this._t('warn.login')).catch(() => {});
+        await this._note('login', this._t('warn.login'));        // v1.9.0: timeline notice (once until a good read)
         // app log: login blocked
         this.error('Toyota login refused (' + source + '): no automatic reads until the login is changed -', e.message);
         this._blockSameLogin();                                  // review: other cars of this account stop too
@@ -670,15 +683,18 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
         await this._set('block', key);                           // no more tries until Repair (no request is sent anyway)
         await this._set('blockWhy', 'relogin');                  // review: "needs a new login", not "refused"
         this.setWarning(this._t('warn.relogin')).catch(() => {});
+        await this._note('login', this._t('warn.relogin'));      // v1.9.0: timeline notice (once until a good read)
         this.error('Toyota login needed (' + source + '): log in again with Repair -', e.message); // app log
       } else if (e.code === 'denied') {
         await this._set('deniedUntil', Date.now() + TOYOTA.deniedMs); // no reads for 12 h
         this.setWarning(this._t('warn.denied')).catch(() => {});
+        await this._note('denied', this._t('warn.denied'));      // v1.9.0: timeline notice (once until a good read)
         this.error('Toyota data refused right after login (' + source + '): next try in 12 h -', e.message);  // app log: 12 h wait
       } else {                                                   // other failure (network, HTTP, data)
         const fails = Number(this._get('fails', 0)) + 1;         // failures in a row, this one included
         await this._set('fails', fails);
         if (fails >= TOYOTA.backoffAfter) this.setWarning(this._t('warn.backoff', { why })).catch(() => {});  // after TOYOTA.backoffAfter failures: warning (reads every 60 min)
+        if (fails >= TOYOTA.backoffAfter) await this._note('backoff', this._t('warn.backoff', { why })); // v1.9.0: once until a good read
         this.error('Toyota read failed (' + source + '), failures in a row:', fails, '-', e.message);  // app log: failure count
       }
     } finally {                                                  // always free "busy"
@@ -823,6 +839,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
       return r;                                                  // true = accepted
     } catch (e) {                                                // refused or failed
       await this._recEnd(rec, false, e.message);                 // record: failed + reason
+      if (source !== 'button') await this._noteCmd(key, this._t('rec.name.' + key), e); // v1.9.0: Flow: timeline notice
       throw e;                                                   // pass the reason to the Flow / button
     }
   }
@@ -854,7 +871,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
         if (!(g && g.preheatRunning === true) && !recentStart) throw this._local(this._t('ph.notrunning'));  // not running and no recent start of our own: refuse
         const stopMax = this._cmdNum('secure_daily', SECURE.dailyMin, SECURE.dailyMax, SECURE.dailyDefault); // setting
         const sd = this._get('secDay', null);                    // { day, n } shared with lock / off
-        if (sd && sd.day === today && Number(sd.n) >= stopMax) throw this._local(this._t('ph.stopdaily', { max: stopMax }));
+        if (sd && sd.day === today && Number(sd.n) >= stopMax) throw this._limit(this._local(this._t('ph.stopdaily', { max: stopMax })));
         await this._set('secAt', now);                           // counted before sending (a time-out still counts)
         await this._set('secDay', { day: today, n: (sd && sd.day === today ? Number(sd.n) || 0 : 0) + 1 });
       } else {                                                   // start: start gap, daily count, fresh read, battery
@@ -864,7 +881,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
         const d = this._get('phDay', null);                      // { day, starts }
         const starts = d && d.day === today ? Number(d.starts) || 0 : 0; // starts today so far
         const max = this._phNum('preheat_daily_max', 1, 10, PREHEAT.dailyDefault); // setting
-        if (starts >= max) throw this._local(this._t('ph.daily', { max }));
+        if (starts >= max) throw this._limit(this._local(this._t('ph.daily', { max })));
         const g = this._get('good', null);                       // last good read (battery, charging)
         const age = g ? now - Date.parse(g.at) : NaN;            // review: ms since that read
         if (!g || !Number.isFinite(age) || age > 2 * this._intervalMin() * 60000) throw this._local(this._t('ph.stale'));
@@ -926,6 +943,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
     } catch (e) {                                                // refused or failed
       await this._recEnd(rec, false, e.message);                 // record: failed + reason
       this._cmdDone(label, false, e.message);                    // trigger "A car command finished" (not ok)
+      if (src !== 'button') await this._noteCmd(key, label, e);  // v1.9.0: Flow / automatic off: timeline notice (a press shows it already)
       if (e.maybeSent) await this._afterCommand(key, false);     // review S3: no answer - the light may be on anyway
       throw e;
     }
@@ -1018,6 +1036,64 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
     }
   }
 
+  // _limit - v1.9.0: marks a refusal as "daily limit reached" (one timeline notice per command per day)
+  _limit(e) {
+    e.limit = true;                                              // daily limit, not a failure of the car
+    return e;
+  }
+
+  // ------------------------------------------------------------------------
+  // _noteCmd - v1.9.0: timeline notice for a refused / failed command (Flow or automatic off); never throws
+  // - a daily limit: once per command per local day; any other refusal or failure: one notice each (day cap applies)
+  // ------------------------------------------------------------------------
+  async _noteCmd(key, label, e) {
+    const text = this._t('tl.cmd', { cmd: label, why: (e && e.message) || '?' }); // "<command> did not work: <reason>"
+    await this._note(e && e.limit ? 'limit.' + key + '.' + this._day(Date.now()) : null, text);
+  }
+
+  // ------------------------------------------------------------------------
+  // _note - v1.9.0: one Homey timeline notice "<car name>: <text>"; never throws
+  // - kind (string): a state; the same kind again gives no notice until _noteClear (or, for limit.*, the next day)
+  // - kind null: every call may notify (commands); all kinds: at most TIMELINE.dayMax notices per car per local day
+  // - the owner switches them off per app in Homey's own Timeline settings (Rene decision A, no app setting)
+  // ------------------------------------------------------------------------
+  async _note(kind, text) {
+    try {                                                        // never throws
+      const today = this._day(Date.now());                       // local date
+      const st = Object.assign({ day: null, n: 0, open: {} }, this._get('tlNote', null) || {}); // notice state
+      st.open = Object.assign({}, st.open);                      // copy: never change the stored object in place
+      if (st.day !== today) {                                    // a new day: day count back to 0, old limit states go
+        st.day = today; st.n = 0;
+        Object.keys(st.open).forEach((k) => { if (k.startsWith('limit.')) delete st.open[k]; });
+      }
+      if (kind && st.open[kind]) return;                         // this state was already noted
+      if (st.n >= TIMELINE.dayMax) return;                       // day cap reached: quiet until tomorrow
+      st.n += 1;                                                 // count this notice
+      if (kind) st.open[kind] = true;                            // remember the state
+      await this._set('tlNote', st);
+      await this.homey.notifications.createNotification({ excerpt: this.getName() + ': ' + text }); // Homey timeline
+      this.log('Timeline notice sent (' + (kind ? kind.split('.')[0] : 'command') + ')'); // app log: kind only, no text
+    } catch (x) {                                                // no notice: log only
+      this.error('timeline notice', x.message);
+    }
+  }
+
+  // ------------------------------------------------------------------------
+  // _noteClear - v1.9.0: these states are over - their next occurrence gives a new notice; never throws
+  // ------------------------------------------------------------------------
+  async _noteClear(kinds) {
+    try {                                                        // never throws
+      const st = this._get('tlNote', null);                      // notice state
+      if (!st || !st.open || !kinds.some((k) => st.open[k])) return; // nothing open = no work
+      const open = Object.assign({}, st.open);                   // copy
+      kinds.forEach((k) => { delete open[k]; });                 // states that ended
+      await this._set('tlNote', Object.assign({}, st, { open }));
+    } catch (x) {                                                // log only
+      this.error('timeline notice clear', x.message);
+    }
+  }
+
+  // ------------------------------------------------------------------------
   // _cmdDone - v1.3: trigger "A car command finished"; never throws
   _cmdDone(label, ok, result) {
     try {                                                        // never throws
@@ -1068,7 +1144,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
         const since = now - lastAt;                              // ms since the last fresh-data request for this car
         if (since >= 0 && since < FRESH.gapMs) throw this._local(this._t('cmd.freshgap', { cmd: label, min: FRESH.gapMs / 60000 }));
         const nToday = twins.reduce((a, d) => { const x = d.getStoreValue('freshDay'); return a + (x && x.day === today ? Number(x.n) || 0 : 0); }, 0); // requests today, this car
-        if (nToday >= FRESH.daily) throw this._local(this._t('cmd.freshdaily', { cmd: label, max: FRESH.daily }));
+        if (nToday >= FRESH.daily) throw this._limit(this._local(this._t('cmd.freshdaily', { cmd: label, max: FRESH.daily })));
       }
       if (c.secure) {
         const gapS = this._secGapS();                            // setting (seconds)
@@ -1076,7 +1152,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
         if (since >= 0 && since < gapS * 1000) throw this._local(this._t('cmd.securegap', { s: gapS }));
         const max = this._cmdNum('secure_daily', SECURE.dailyMin, SECURE.dailyMax, SECURE.dailyDefault); // setting
         const d = this._get('secDay', null);                     // { day, n }
-        if (d && d.day === today && Number(d.n) >= max) throw this._local(this._t('cmd.securedaily', { max }));
+        if (d && d.day === today && Number(d.n) >= max) throw this._limit(this._local(this._t('cmd.securedaily', { max })));
         await this._set('secAt', now);                           // counted before sending (a time-out still counts)
         await this._set('secDay', { day: today, n: (d && d.day === today ? Number(d.n) || 0 : 0) + 1 });
       } else {                                                   // normal command: the user's limits
@@ -1085,7 +1161,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
         if (gapMin > 0 && since >= 0 && since < gapMin * 60000) throw this._local(this._t('cmd.gap', { min: gapMin }));
         const max = this._cmdNum('cmd_daily_max', CMD.dailyMin, CMD.dailyMax, CMD.dailyDefault); // setting
         const d = this._get('cmdDay', null);                     // { day, n }
-        if (d && d.day === today && Number(d.n) >= max) throw this._local(this._t('cmd.daily', { max }));
+        if (d && d.day === today && Number(d.n) >= max) throw this._limit(this._local(this._t('cmd.daily', { max })));
         const g = this._get('good', null);                       // last good read
         const age = g ? now - Date.parse(g.at) : NaN;            // ms since that read
         if (!g || !Number.isFinite(age) || age > 2 * this._intervalMin() * 60000) throw this._local(this._t('cmd.stale'));
