@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - drivers/car/driver.js - pairing + Repair + flow cards - v1.7.1 - 2026-12-14 15:40
+// Toyota (com.toyota) - drivers/car/driver.js - pairing + Repair + flow cards - v1.9.0 - 2026-12-16 20:10
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: the "Car" devices of this app (one device per car on a MyToyota Europe account).
@@ -41,6 +41,8 @@
 //   car apps (MySkoda, Volvo, the other MyToyota app): tokens only, Repair to log in again.
 //   Second-agent review same day: after a failed extra login no further password is sent (pairing + Repair); pairing
 //   works the extra logins out once per session (a second list_devices call sends nothing).
+// - v1.9.0 (16 Dec 2026 20:10, after the 16 Dec Toyota cloud outage, Rene's go via Vahur supervisor v8): triggers
+//   read_failing ("Reading keeps failing", once when reading stops) and read_ok_again ("Reading works again").
 // - v1.6.0 (14 Dec 2026 15:00, Rene "do all" after the forum study): data_older, set_interval, set_lock_interval.
 // - v1.7.1 (14 Dec 2026 15:40, second review): new device ids get 6 random hex after the account code (a car moved to
 //   another account by Repair can be paired with the first account again); the Repair loop skips a sibling whose
@@ -74,6 +76,8 @@ class ToyotaCarDriver extends Homey.Driver {                    // the car drive
     this.readTrigger = this.homey.flow.getDeviceTriggerCard('car_read');       // every read
     this.failTrigger = this.homey.flow.getDeviceTriggerCard('read_failed');    // failed read
     this.cmdTrigger = this.homey.flow.getDeviceTriggerCard('command_done');    // v1.3: every car command
+    this.failingTrigger = this.homey.flow.getDeviceTriggerCard('read_failing'); // v1.9.0: reading stopped (once)
+    this.okAgainTrigger = this.homey.flow.getDeviceTriggerCard('read_ok_again'); // v1.9.0: reading works again (once)
     this.fuelBelowTrigger = this.homey.flow.getDeviceTriggerCard('fuel_below'); // v1.4.5: fuel level dropped below a limit
     this.tripTrigger = this.homey.flow.getDeviceTriggerCard('trip_ended');     // v1.7.0: a new trip (setting trips)
     this.fuelBelowTrigger.registerRunListener(async (args, state) => {          // runs for each Flow with this card

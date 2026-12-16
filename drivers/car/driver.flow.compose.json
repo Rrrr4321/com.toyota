@@ -223,6 +223,34 @@
       ]
     },
     {
+      "id": "read_failing",
+      "title": {
+        "en": "Reading keeps failing"
+      },
+      "hint": {
+        "en": "Runs once when the car can no longer be read: 3 failed reads in a row (the app then reads every hour), a refused login, or car data refused. Runs again only after reading has worked again."
+      },
+      "tokens": [
+        {
+          "name": "reason",
+          "type": "string",
+          "title": {
+            "en": "Reason"
+          },
+          "example": "server error"
+        }
+      ]
+    },
+    {
+      "id": "read_ok_again",
+      "title": {
+        "en": "Reading works again"
+      },
+      "hint": {
+        "en": "Runs once when the car is read again after \"Reading keeps failing\"."
+      }
+    },
+    {
       "id": "command_done",
       "title": {
         "en": "A car command finished"

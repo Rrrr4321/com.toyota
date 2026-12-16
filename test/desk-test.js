@@ -45,6 +45,7 @@
 //   car marked not electric, failure keeps last values, other models unchanged).
 // - v1.9.0 (16 Dec 2026, Rene decision A): section 30 timeline notices (once per state, clear, day cap, daily limit
 //   once per day, login refusal and Flow command refusal notify, a button press does not); fake homey.notifications.
+//   Same day: 30l-30n triggers "Reading keeps failing" (once) / "Reading works again".
 // ------------------------------------------------------------------------
 // User Config:
 const HOME = { lat: 52.0, lon: 5.0 };     // fake Homey location (target: fake geolocation)
@@ -156,7 +157,7 @@ function tr(key, vars) {
 }
 // makeHomey - fake homey object (timers off; the test calls maybeRead itself)
 function makeHomey() {
-  const fired = { car_read: [], read_failed: [], command_done: [], fuel_below: [], trip_ended: [] }; // v1.7.0 + trip_ended // trigger calls per card (v1.4.5: + fuel_below)
+  const fired = { car_read: [], read_failed: [], read_failing: [], read_ok_again: [], command_done: [], fuel_below: [], trip_ended: [] }; // v1.9.0: + read_failing / read_ok_again // v1.7.0 + trip_ended // trigger calls per card (v1.4.5: + fuel_below)
   const runs = {};                                                // v1.4.5: run listener per trigger card
   const notes = [];                                               // v1.9.0: timeline notices sent
   return {
@@ -1260,6 +1261,16 @@ async function makeDevice(homey, driver, paired) {
   const t30src30 = fs.readFileSync(path.join(__dirname, '..', 'drivers', 'car', 'device.js'), 'utf8');
   check('30j notice text is never put in the app log', () => assert.ok(!/this\.log\([^)]*excerpt/.test(t30src30)));
   check('30k Estonian notice texts exist', () => { assert.ok(ET.tl && ET.tl.stale && ET.tl.cmd.includes('__cmd__') && ET.tl.cmd.includes('__why__')); });
+
+  // 30l-n v1.9.0: Reading keeps failing / works again
+  check('30l the login refusal (section 6) fired "Reading keeps failing" with a reason', () => {
+    assert.ok(homey.fired.read_failing.some((x) => x && x.reason)); });
+  const t30f = homey.fired.read_failing.length; const t30o = homey.fired.read_ok_again.length;
+  TL.store.readFailing = false;
+  await TL.d._failing(true, 'server error'); await TL.d._failing(true, 'server error');
+  check('30m "Reading keeps failing" fires once per failing period', () => assert.strictEqual(homey.fired.read_failing.length - t30f, 1));
+  await TL.d._failing(false, null); await TL.d._failing(false, null);
+  check('30n "Reading works again" fires once, only after keeps failing', () => { assert.strictEqual(homey.fired.read_ok_again.length - t30o, 1); assert.strictEqual(TL.store.readFailing, false); });
 
   console.log('passed', passed, 'failed', failed);
   process.exit(failed ? 1 : 0);

@@ -168,6 +168,9 @@
 //   a command from a Flow or the automatic lights-off refused or failed, a daily command limit reached. No app
 //   setting: the owner turns them off per app in Homey's Timeline settings. Quiet: a state notice once until it
 //   clears (good read / fresh data), a limit once per command per day, at most TIMELINE.dayMax per car per day.
+//   Same day 20:10 (after the Toyota cloud outage, Rene's go via Vahur supervisor v8): triggers "Reading keeps
+//   failing" (once when reading stops: 3 failures in a row, login refused / needed, data refused) and "Reading works
+//   again" (_failing, store readFailing).
 // - v1.4.3 (2 Dec 2026 16:30, Rene via POC: App Store review): comments added to every bare line, no code change.
 // - v1.4.2 (1 Dec 2026 16:40, Vahur's button test 16:14 via POC): hazard_off refused by Toyota (HTTP 400
 //   CTP-REMOTE-40006, same for bZ4X users of the HA Toyota integration, pytoyoda/ha_toyota issue 471); the car turned
@@ -635,6 +638,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
         await this._set('deniedUntil', 0);                       // no 12 h wait
         await this._set('deniedOverride', false);                // early-try flag cleared
         await this._noteClear(['login', 'denied', 'backoff']);    // v1.9.0: a good read ends these notice states
+        await this._failing(false, null);                         // v1.9.0: "Reading works again" (only after "keeps failing")
         const age = this._ageMin(out.carAt);                     // v1.9.0: minutes since the car's own last report (null = unknown)
         if (age !== null && age > TIMELINE.staleMin) await this._note('stale', this._t('tl.stale'));  // no news for 24 h
         else if (age !== null) await this._noteClear(['stale']); // fresh data again: a later gap gets a new notice
@@ -676,6 +680,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
         await this._set('blockWhy', 'login');                    // v1.5.0 review: the reason picks the text
         this.setWarning(this._t('warn.login')).catch(() => {});
         await this._note('login', this._t('warn.login'));        // v1.9.0: timeline notice (once until a good read)
+        await this._failing(true, why);                          // v1.9.0: "Reading keeps failing" (once)
         // app log: login blocked
         this.error('Toyota login refused (' + source + '): no automatic reads until the login is changed -', e.message);
         this._blockSameLogin();                                  // review: other cars of this account stop too
@@ -684,17 +689,20 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
         await this._set('blockWhy', 'relogin');                  // review: "needs a new login", not "refused"
         this.setWarning(this._t('warn.relogin')).catch(() => {});
         await this._note('login', this._t('warn.relogin'));      // v1.9.0: timeline notice (once until a good read)
+        await this._failing(true, why);                          // v1.9.0: "Reading keeps failing" (once)
         this.error('Toyota login needed (' + source + '): log in again with Repair -', e.message); // app log
       } else if (e.code === 'denied') {
         await this._set('deniedUntil', Date.now() + TOYOTA.deniedMs); // no reads for 12 h
         this.setWarning(this._t('warn.denied')).catch(() => {});
         await this._note('denied', this._t('warn.denied'));      // v1.9.0: timeline notice (once until a good read)
+        await this._failing(true, why);                          // v1.9.0: "Reading keeps failing" (once)
         this.error('Toyota data refused right after login (' + source + '): next try in 12 h -', e.message);  // app log: 12 h wait
       } else {                                                   // other failure (network, HTTP, data)
         const fails = Number(this._get('fails', 0)) + 1;         // failures in a row, this one included
         await this._set('fails', fails);
         if (fails >= TOYOTA.backoffAfter) this.setWarning(this._t('warn.backoff', { why })).catch(() => {});  // after TOYOTA.backoffAfter failures: warning (reads every 60 min)
         if (fails >= TOYOTA.backoffAfter) await this._note('backoff', this._t('warn.backoff', { why })); // v1.9.0: once until a good read
+        if (fails >= TOYOTA.backoffAfter) await this._failing(true, why); // v1.9.0: "Reading keeps failing" (once)
         this.error('Toyota read failed (' + source + '), failures in a row:', fails, '-', e.message);  // app log: failure count
       }
     } finally {                                                  // always free "busy"
@@ -1075,6 +1083,22 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
       this.log('Timeline notice sent (' + (kind ? kind.split('.')[0] : 'command') + ')'); // app log: kind only, no text
     } catch (x) {                                                // no notice: log only
       this.error('timeline notice', x.message);
+    }
+  }
+
+  // ------------------------------------------------------------------------
+  // _failing - v1.9.0: triggers "Reading keeps failing" (on = true, once) / "Reading works again" (on = false, only
+  // after a "keeps failing"); state in store readFailing so a restart does not fire them again; never throws
+  // ------------------------------------------------------------------------
+  async _failing(on, why) {
+    try {                                                        // never throws
+      if (!!this._get('readFailing', false) === on) return;      // no change of state = no trigger
+      await this._set('readFailing', on);                        // remember the new state
+      const card = on ? this.driver.failingTrigger : this.driver.okAgainTrigger; // card of this state
+      if (card) await card.trigger(this, on ? { reason: String(why || '') } : {}); // fire the Flow trigger
+      this.log(on ? 'Reading keeps failing - trigger fired' : 'Reading works again - trigger fired'); // app log
+    } catch (x) {                                                // trigger not fired: log only
+      this.error('reading state trigger', x.message);
     }
   }
 
