@@ -2,6 +2,9 @@
   "1.9.0": {
     "en": "Homey timeline notices when the car needs a new login, cannot be read, sends no news for 24 hours, a command from a Flow fails or a daily command limit is reached. Turn them off in Homey's Timeline settings."
   },
+  "1.8.2": {
+    "en": "Fix: Toyota changed its cloud on 16 December and refused all reads (\"server error\"). Reading works again."
+  },
   "1.8.1": {
     "en": "Toyota Urban Cruiser (electric): battery, range and charging now show (Toyota marks this car as not electric). Thanks to late4marshmellow."
   },
