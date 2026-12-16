@@ -1,4 +1,7 @@
 {
+  "1.8.2": {
+    "en": "Fix: Toyota changed its cloud on 16 December and refused all reads (\"server error\"). Reading works again."
+  },
   "1.8.1": {
     "en": "Toyota Urban Cruiser (electric): battery, range and charging now show (Toyota marks this car as not electric). Thanks to late4marshmellow."
   },
