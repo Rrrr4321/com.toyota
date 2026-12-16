@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - test/desk-test.js - desk test with a fake Homey + fake Toyota cloud - v1.8.0 - 2026-12-14 19:40
+// Toyota (com.toyota) - test/desk-test.js - desk test with a fake Homey + fake Toyota cloud - v1.8.1 - 2026-12-16 12:20
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: drivers/car (driver.js + device.js) + lib/toyota.js on the desk (no network, no Homey).
@@ -41,6 +41,8 @@
 //   listeners; 23m = 22 tags (data_age_min, latitude, longitude); section 25 data age condition + tag, position off /
 //   on, read interval actions, diagnostics without login data, widget values, manifest (widget, settings page, route).
 // - v1.7.0-v1.8.0 (14 Dec 2026): sections 26-28 (two accounts; fresh data, charging speed, trips; car's own picture).
+// - v1.8.1 (16 Dec 2026, pull request #1 by late4marshmellow): 11 Urban Cruiser NG checks (electric status read for a
+//   car marked not electric, failure keeps last values, other models unchanged).
 // ------------------------------------------------------------------------
 // User Config:
 const HOME = { lat: 52.0, lon: 5.0 };     // fake Homey location (target: fake geolocation)
@@ -1146,6 +1148,7 @@ async function makeDevice(homey, driver, paired) {
   let e24k = null; const c24k = cloud.calls.length; try { await createToyota({ username: 'u', password: '', request }).readElectric(); } catch (x) { e24k = x; }
   check('24k lib: no password = relogin before any request', () => { assert.strictEqual(e24k && e24k.code, 'relogin'); assert.strictEqual(cloud.calls.length, c24k); });
 
+  // 29 v1.8.1 (PR #1): Urban Cruiser NG marked evVehicle false still gets its electric status
   const urban = await makeDevice(homey, driver, list[0]);
   urban.store.tokens = { ...A.store.tokens };
   urban.store.tokensKey = urban.d._loginKey();
