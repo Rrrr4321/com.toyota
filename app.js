@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - app.js - app entry + command record + diagnostics API - v1.8.0 - 2026-12-14 19:40
+// Toyota (com.toyota) - app.js - app entry + command record + diagnostics API - v1.9.1 - 2026-12-16 21:30
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: this app. Every car is a device (drivers/car) that reads itself.
@@ -13,18 +13,20 @@
 // ------------------------------------------------------------------------
 // Version Review:
 // - v1.0.0 (29 Nov 2026 02:00, job "Toyota app for the Homey App Store"): first store version.
-// - v1.4.0 (1 Dec 2026 10:30, Rene via POC: automated user test, command timing record readable over the API):
+// - v1.4.0 (1 Dec 2026 10:30, owner: automated user test, command timing record readable over the API):
 //   + getCommands for api.js.
-// - v1.4.3 (2 Dec 2026 16:30, Rene via POC: App Store review): comments added to every bare line, no code change.
-// - v1.4.6 (3 Dec 2026 19:00, DESK, numbered by the release owner; ships with the next store release, Rene via POC after a forum tip): Homey's memory / CPU warning events
+// - v1.4.3 (2 Dec 2026 16:30, owner: App Store review): comments added to every bare line, no code change.
+// - v1.4.6 (3 Dec 2026 19:00, DESK, numbered by the release owner; ships with the next store release, owner after a forum tip): Homey's memory / CPU warning events
 //   (this.homey 'memwarn' / 'cpuwarn', sent before Homey stops the app) -> one app log line with the warning count / limit
 //   and this app's own memory (RSS + heap MB), so a silent restart can be traced in the app log.
-// - v1.6.0 (14 Dec 2026 15:00, Rene "do all" after the forum study of other car apps): + getDiagnostics,
+// - v1.6.0 (14 Dec 2026 15:00, owner "do all" after the forum study of other car apps): + getDiagnostics,
 //   + getWidgetCar for the dashboard widget "Toyota" (widgets/car).
-// - v1.6.1 (14 Dec 2026 15:25, live check on HP23): diagnostics list cars as "car N" (a car name held plate + full VIN);
+// - v1.6.1 (14 Dec 2026 15:25, live check on the test Homey): diagnostics list cars as "car N" (a car name held plate + full VIN);
 //   getWidgetCar returns matched (false = the widget id matched no car and the one-car fallback was used).
-// - v1.8.0 (14 Dec 2026 19:40, Rene "each car shows its own picture"): getWidgetCar also gives picture (the car's own Toyota
+// - v1.8.0 (14 Dec 2026 19:40, owner "each car shows its own picture"): getWidgetCar also gives picture (the car's own Toyota
 //   picture link from the device store, or null).
+// - v1.9.1 (16 Dec 2026 21:30, independent code review): no private names in comments (neutral words: owner, tester, test Homey); getWidgetCar also gives allClosed (the widget needs no
+//   English compare).
 // ------------------------------------------------------------------------
 // User Config:
 // API_LIMIT - target: the app API GET /commands - records per car at most (the device keeps the same number)
@@ -93,7 +95,7 @@ class ToyotaApp extends Homey.App {                              // the app itse
     if (!d) return { found: false };
     const v = (c) => (d.hasCapability(c) ? d.getCapabilityValue(c) : null); // capability value or null
     return { found: true, matched, picture: d.getStoreValue('picUrl') || null, name: d.getName(), battery: v('measure_battery'), rangeKm: v('toyota_range'), fuel: v('toyota_fuel'),
-      fuelRangeKm: v('toyota_fuel_range'), charging: v('toyota_charging'), locked: v('toyota_locked'), open: v('toyota_open'),
+      fuelRangeKm: v('toyota_fuel_range'), charging: v('toyota_charging'), locked: v('toyota_locked'), open: v('toyota_open'), allClosed: typeof d._t === 'function' ? v('toyota_open') === d._t('read.closed') : null, // v1.9.1: widget needs no English compare
       preheat: v('toyota_preheat'), atHome: v('toyota_at_home'), reported: v('toyota_car_reported'), readStatus: v('toyota_read_status'),
       dataAgeMin: typeof d.dataAgeMin === 'function' ? d.dataAgeMin() : null };
   }

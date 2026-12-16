@@ -1,12 +1,14 @@
 <!DOCTYPE html>
-<!-- Toyota (com.toyota) - settings/index.html - app diagnostics page - v1.6.2 - 2026-12-14 14:35 -->
+<!-- Toyota (com.toyota) - settings/index.html - app diagnostics page - v1.9.1 - 2026-12-16 21:30 -->
 <!-- Key Features: the app's settings page (Homey app > Toyota > Configure). Read only: shows each car's state from
      GET /diagnostics (api.js -> app.getDiagnostics -> device.diagnostics): last read, login state, waits, settings,
      newest 5 commands. No e-mail, password, tokens or position are in it, so the text can be shared for support. -->
 <!-- Arguments: none (Homey injects the Homey object and calls onHomeyReady). -->
-<!-- Version Review: v1.6.0 (14 Dec 2026 15:00, Rene "do all" after the forum study of other car apps): first version.
-     v1.6.2 (14 Dec 2026 14:35, Rene on HP23: page kept spinning): + /homey.js script (without it Homey never calls
-     onHomeyReady, so the page never says ready); car title from "car" (1.6.1 dropped the name). -->
+<!-- Version Review: v1.6.0 (14 Dec 2026 15:00, owner "do all" after the forum study of other car apps): first version.
+     v1.6.2 (14 Dec 2026 14:35, owner on the test Homey: page kept spinning): + /homey.js script (without it Homey never calls
+     onHomeyReady, so the page never says ready); car title from "car" (1.6.1 dropped the name).
+     v1.9.1 (16 Dec 2026 21:30, review: no language strings in code): every text from the locale files via tr() ->
+     Homey.__() (key group "settings"); English stays as the fallback before Homey is ready. -->
 <!-- User Config: none -->
 <html>
 <head>
@@ -25,14 +27,16 @@
 </head>
 <body>
   <header class="homey-header">
-    <h1 class="homey-title">Diagnostics</h1>
-    <p class="homey-subtitle">The state of each car, for support. It holds no e-mail, password, login tokens or position.</p>
+    <h1 class="homey-title" id="t_title">Diagnostics</h1>
+    <p class="homey-subtitle" id="t_subtitle">The state of each car, for support. It holds no e-mail, password, login tokens or position.</p>
   </header>
   <div id="cars">Loading...</div>
-  <p class="row">To share it: tap the text below to select it all, copy it, and paste it in the forum topic or a GitHub issue.</p>
+  <p class="row" id="t_share">To share it: tap the text below to select it all, copy it, and paste it in the forum topic or a GitHub issue.</p>
   <pre id="raw"></pre>
   <button class="homey-button-secondary-full" id="reload">Refresh</button>
   <script>
+    // tr - v1.9.1: a text of key group "settings" in Homey's language; the English fallback until Homey is ready
+    function tr(key, fallback) { try { const s = window.Homey && window.Homey.__ ? window.Homey.__('settings.' + key) : null; return s && s !== 'settings.' + key ? s : fallback; } catch (e) { return fallback; } }
     // esc - HTML-safe text of any value
     function esc(v) { return String(v === null || v === undefined ? '-' : v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]); }
     // show - render the diagnostics answer d (one block per car + the raw text)
@@ -41,25 +45,28 @@
       document.getElementById('cars').innerHTML = cars.length ? cars.map((c) => {
         const lt = c.lastTry || {}; const lg = c.login || {}; const w = c.waits || {}; // parts of one car
         return '<div class="car"><h2>' + esc(c.car) + ' <small>' + esc(c.vin) + '</small></h2>'
-          + '<div class="row' + (lt.ok ? '' : ' bad') + '">Last read: ' + (lt.ok ? 'OK' : 'failed') + ' at ' + esc(lt.at)
+          + '<div class="row' + (lt.ok ? '' : ' bad') + '">' + tr('last_read', 'Last read') + ': ' + (lt.ok ? tr('ok', 'OK') : tr('failed', 'failed')) + ' ' + tr('at', 'at') + ' ' + esc(lt.at)
           + (lt.ok ? '' : ' - ' + esc(lt.code) + ': ' + esc(lt.error)) + '</div>'
-          + '<div class="row">Car last reported: ' + esc(c.carReported) + ' (' + esc(c.dataAgeMin) + ' min ago)</div>'
-          + '<div class="row' + (lg.blocked || !lg.hasLogin ? ' bad' : '') + '">Login: ' + (lg.blocked ? 'blocked - use Repair' : (lg.hasLogin ? 'OK' : 'missing - use Repair'))
-          + ', valid until ' + esc(lg.loginUntil) + '</div>'
-          + '<div class="row">Failures in a row: ' + esc(w.failsInRow) + '</div></div>';
-      }).join('') : 'No cars added yet.';
+          + '<div class="row">' + tr('reported', 'Car last reported') + ': ' + esc(c.carReported) + ' (' + esc(c.dataAgeMin) + ' ' + tr('min_ago', 'min ago') + ')</div>'
+          + '<div class="row' + (lg.blocked || !lg.hasLogin ? ' bad' : '') + '">' + tr('login', 'Login') + ': ' + (lg.blocked ? tr('blocked', 'blocked - use Repair') : (lg.hasLogin ? tr('ok', 'OK') : tr('missing', 'missing - use Repair')))
+          + ', ' + tr('valid_until', 'valid until') + ' ' + esc(lg.loginUntil) + '</div>'
+          + '<div class="row">' + tr('fails', 'Failures in a row') + ': ' + esc(w.failsInRow) + '</div></div>';
+      }).join('') : esc(tr('no_cars', 'No cars added yet.'));
       document.getElementById('raw').textContent = JSON.stringify(d, null, 1); // full answer for support
     }
     // load - one GET /diagnostics (read only)
     function load() {
       Homey.api('GET', '/diagnostics', null, (err, d) => {
-        if (err) { document.getElementById('cars').textContent = 'Could not read: ' + err; return; } // show the error
+        if (err) { document.getElementById('cars').textContent = tr('read_failed', 'Could not read: ') + err; return; } // show the error
         show(d);
       });
     }
     // onHomeyReady - Homey calls this when the page may talk to the app
     function onHomeyReady(Homey) {
-      window.Homey = Homey;                                                // keep for load()
+      window.Homey = Homey;                                                // keep for load() and tr()
+      ['title', 'subtitle', 'share'].forEach((k) => { const el = document.getElementById('t_' + k); el.textContent = tr(k, el.textContent); }); // v1.9.1: fixed texts in Homey's language
+      document.getElementById('reload').textContent = tr('refresh', 'Refresh'); // button text
+      document.getElementById('cars').textContent = tr('loading', 'Loading...'); // until the answer comes
       document.getElementById('reload').addEventListener('click', load);   // Refresh button
       load();                                                              // first load
       Homey.ready();                                                       // page is ready to show

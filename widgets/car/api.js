@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - widgets/car/api.js - dashboard widget API - v1.6.0 - 2026-12-14 15:00
+// Toyota (com.toyota) - widgets/car/api.js - dashboard widget API - v1.9.1 - 2026-12-16 21:30
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: the "Toyota" dashboard widget (widgets/car/public/index.html). GET / ?id=<Homey device id> = the values
@@ -8,7 +8,8 @@
 // - GET /?id=<device id> (the id from Homey.getDeviceIds() in the widget). Unknown id with only one car = that car.
 // ------------------------------------------------------------------------
 // Version Review:
-// - v1.6.0 (14 Dec 2026 15:00, Rene "do all" after the forum study of other car apps): first version.
+// - v1.6.0 (14 Dec 2026 15:00, owner "do all" after the forum study of other car apps): first version.
+// - v1.9.1 (16 Dec 2026 21:30, independent code review): no private names in comments (neutral words: owner, tester, test Homey).
 // ------------------------------------------------------------------------
 // User Config:
 // (none)

@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - test/desk-test.js - desk test with a fake Homey + fake Toyota cloud - v1.9.0 - 2026-12-16 18:40
+// Toyota (com.toyota) - test/desk-test.js - desk test with a fake Homey + fake Toyota cloud - v1.9.1 - 2026-12-16 21:30
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: drivers/car (driver.js + device.js) + lib/toyota.js on the desk (no network, no Homey).
@@ -10,10 +10,10 @@
 // ------------------------------------------------------------------------
 // Version Review:
 // - v1.0.0 (29 Nov 2026 03:00, job "Toyota app for the Homey App Store"): first version; fake cloud from the
-//   private courier app's desk test v1.0 (28 Nov 2026).
+//   an earlier private script's desk test v1.0 (28 Nov 2026).
 // - v1.1.0 (29 Nov 2026 15:00, job "Toyota app 1.1"): fake /v1/vehicle/status + section 13 (locked / open,
 //   car without vehicle status = no call, answer without doors = lock unknown).
-// - v1.1.1 (29 Nov 2026 16:45, Rene L1): section 14 fast lock check (due / not due, token renewal without password,
+// - v1.1.1 (29 Nov 2026 16:45, owner L1): section 14 fast lock check (due / not due, token renewal without password,
 //   no token = no call, 429 slows + warns, car without doors, login block, setting 5 min).
 // - v1.2.0 (29 Nov 2026 17:15, job "Toyota app 1.2"): fake climate-settings + POST climate-control; 14b = 2 GETs
 //   (doors + pre-heat); section 15 pre-heat command + guards; every POST to the data host is a COMMAND_PATH.
@@ -21,31 +21,33 @@
 //   stop guards, failed renewal = no login, "Last read" kept, stale read, car without doors, pairing tokens).
 // - v1.3.0 (30 Nov 2026 13:30, job "Toyota car commands"): fake remote + charging command paths (car flips its lock /
 //   charging state with a new report time); section 17 commands, gates, limits, confirmation, auto-off, hybrid car.
-// - v1.4.0 (30 Nov 2026 21:00 + 1 Dec 2026 10:45, Rene via POC): section 19 EV state, low-battery alarm, language
+// - v1.4.0 (30 Nov 2026 21:00 + 1 Dec 2026 10:45, owner): section 19 EV state, low-battery alarm, language
 //   (FAKE.lang); section 20 command record (Flow path, auto-off path, time-out, refused by Toyota / the app, no answer,
 //   pre-heat, last 50 kept, no login data, app API GET /commands, no tile buttons exist).
-// - v1.4.2 (1 Dec 2026 16:40): auto-off tests use the headlights (hazard lights have no off any more); section 22
-//   hazard-off refused without sending, no hazard auto-off, old hazard-off button removed, early confirmation reads.
-// - v1.4.5 (3 Dec 2026 18:30, Rene via POC): fake telemetry fuel level / distance to empty and status warning count
-//   (cloud.fuel / fuelKm / warn), fake addCapability (fuel capabilities absent until added), fake trigger run
-//   listeners; section 23 fuel + warning lights (hybrid gets them, electric car unchanged, drop trigger, last known kept).
 // - v1.4.1 (1 Dec 2026 10:30): section 21 device-page buttons (each -> its command, record source button, gate off =
 //   refusal thrown, tile has no quick action, a long confirmation does not hold the press).
-// - v1.5.0 (14 Dec 2026 13:00, Rene: tokens, not the password): section 1 = no password in the pairing settings, every
+// - v1.4.2 (1 Dec 2026 16:40): auto-off tests use the headlights (hazard lights have no off any more); section 22
+//   hazard-off refused without sending, no hazard auto-off, old hazard-off button removed, early confirmation reads.
+// - v1.4.5 (3 Dec 2026 18:30, owner): fake telemetry fuel level / distance to empty and status warning count
+//   (cloud.fuel / fuelKm / warn), fake addCapability (fuel capabilities absent until added), fake trigger run
+//   listeners; section 23 fuel + warning lights (hybrid gets them, electric car unchanged, drop trigger, last known kept).
+// - v1.5.0 (14 Dec 2026 13:00, owner: tokens, not the password): section 1 = no password in the pairing settings, every
 //   car its own pairing tokens; section 5 makes the refresh fail on the network (empty tokens now mean "log in again");
 //   fake setSettings, fake refresh server error (cloud.refresh500), fake JWT refresh token (cloud.rtJwt); section 24
 //   older device moves over, refresh refused = relogin (no password, no call), server error keeps the tokens, Repair
 //   (wrong login, wrong car, good login + the other car of the account, Repair during a read), no secrets kept.
 //   Review same day: 24l-24n (no second password at pairing, stop after a failed extra login, no password once moved).
-// - v1.6.0 (14 Dec 2026 15:00, Rene "do all" after the forum study): fake condition / action cards keep their run
+// - v1.6.0 (14 Dec 2026 15:00, owner "do all" after the forum study): fake condition / action cards keep their run
 //   listeners; 23m = 22 tags (data_age_min, latitude, longitude); section 25 data age condition + tag, position off /
 //   on, read interval actions, diagnostics without login data, widget values, manifest (widget, settings page, route).
 // - v1.7.0-v1.8.0 (14 Dec 2026): sections 26-28 (two accounts; fresh data, charging speed, trips; car's own picture).
 // - v1.8.1 (16 Dec 2026, pull request #1 by late4marshmellow): 11 Urban Cruiser NG checks (electric status read for a
 //   car marked not electric, failure keeps last values, other models unchanged).
-// - v1.9.0 (16 Dec 2026, Rene decision A): section 30 timeline notices (once per state, clear, day cap, daily limit
+// - v1.9.0 (16 Dec 2026, owner decision A): section 30 timeline notices (once per state, clear, day cap, daily limit
 //   once per day, login refusal and Flow command refusal notify, a button press does not); fake homey.notifications.
 //   Same day: 30l-30n triggers "Reading keeps failing" (once) / "Reading works again".
+// - v1.9.1 (16 Dec 2026 21:30, independent code review): no private names in comments (neutral words: owner, tester, test Homey); test e-mails user1@ / user2@example.com; section 31
+//   (one header set, codes -> words in en / et, error texts, stop flag, locale coverage); this list sorted.
 // ------------------------------------------------------------------------
 // User Config:
 const HOME = { lat: 52.0, lon: 5.0 };     // fake Homey location (target: fake geolocation)
@@ -521,7 +523,7 @@ async function makeDevice(homey, driver, paired) {
   // 16 - review fixes
   Z.store.phStartAt = 0; Z.store.phDay = { day: 'x', starts: 0 }; cloud.phMode = 'net';
   r15 = await ph('start', { tempC: 21, minutes: 0 });
-  check('16a time-out after the POST: error, start counted', () => { assert.ok(r15.includes('no answer'), r15); assert.strictEqual(Z.store.phDay.starts, 1); });
+  check('16a time-out after the POST: error, start counted', () => { assert.ok(r15.includes(EN.err.net), r15); assert.strictEqual(Z.store.phDay.starts, 1); });
   cloud.phMode = '202'; Z.store.phStartAt = 0;
   r15 = await ph('start', { tempC: 21, minutes: 0 });
   check('16b HTTP 202 empty = accepted', () => assert.strictEqual(r15, 'ok'));
@@ -755,7 +757,7 @@ async function makeDevice(homey, driver, paired) {
   check('19n Flow refusal comes in Estonian', () => assert.ok(r17.startsWith('ERR ' + ET.cmd.gap.split('__')[0]), r17));
   V.settings.language = 'auto'; FAKE.lang = 'en'; V.store.cmdAt = 0;
 
-  // 20 - v1.4 command record (Rene 1 Dec: automated user test): Flow path, auto-off path, time-out, refused, API
+  // 20 - v1.4 command record (owner 1 Dec: automated user test): Flow path, auto-off path, time-out, refused, API
   const lastRec = () => V.store.cmdLog[V.store.cmdLog.length - 1] || {};
   V.store.secAt = 0; V.store.secDay = null; V.store.cmdDay = null; cloud.rcFlip = true; cloud.rcMode = 'ok'; V.store.good.locked = false; V.store.good.at = new Date().toISOString();
   cloud.status = { doors: { driver: { lockStatus: { status: 'unlocked' } } }, lastUpdateTimestamp: '2026-11-28T20:00:00Z' };
@@ -1005,27 +1007,27 @@ async function makeDevice(homey, driver, paired) {
 
   // 26 - v1.7.0 one car on two MyToyota accounts (e.g. two people sharing a car)
   const all26 = driver.getDevices;
-  const OLD = await makeDevice(homey, driver, { data: { id: 'VIN1' }, settings: { username: 'rene@example.com', vin: 'VIN1' } }); // pre-1.7 device: id = VIN
+  const OLD = await makeDevice(homey, driver, { data: { id: 'VIN1' }, settings: { username: 'user1@example.com', vin: 'VIN1' } }); // pre-1.7 device: id = VIN
   driver.getDevices = () => [OLD.d];
   const p26 = {}; await driver.onPair({ setHandler: (n, fn) => { p26[n] = fn; } });
-  await p26.login({ username: 'Rene@example.com', password: 'pw1' }); const l26 = await p26.list_devices();
+  await p26.login({ username: 'User1@example.com', password: 'pw1' }); const l26 = await p26.list_devices();
   check('26a same account: a car it already has (old VIN id) is not offered again', () => { assert.ok(!l26.some((x) => x.data.vin === 'VIN1')); assert.ok(l26.some((x) => x.data.vin === 'VIN2')); });
   const q26 = {}; await driver.onPair({ setHandler: (n, fn) => { q26[n] = fn; } });
-  await q26.login({ username: 'wife@example.com', password: 'pw1' }); const m26 = await q26.list_devices();
+  await q26.login({ username: 'user2@example.com', password: 'pw1' }); const m26 = await q26.list_devices();
   const W26 = m26.find((x) => x.data.vin === 'VIN1');
   check('26b other account: the same car is offered, with its own id', () => { assert.ok(W26); assert.notStrictEqual(W26.data.id, 'VIN1'); assert.notStrictEqual(W26.data.id, l26[0].data.id); });
-  const WIFE = await makeDevice(homey, driver, W26); WIFE.store.loginId = 'w1'; const wTok = JSON.stringify(WIFE.store.tokens || null);
-  driver.getDevices = () => [OLD.d, WIFE.d];
+  const OTHER = await makeDevice(homey, driver, W26); OTHER.store.loginId = 'w1'; const wTok = JSON.stringify(OTHER.store.tokens || null);
+  driver.getDevices = () => [OLD.d, OTHER.d];
   const r26 = {}; await driver.onRepair({ setHandler: (n, fn) => { r26[n] = fn; } }, OLD.d);
-  const ok26 = await r26.login({ username: 'rene@example.com', password: 'pw1' });
-  check('26c Repair of one person\'s device never touches the other person\'s device of the same car', () => { assert.strictEqual(ok26, true); assert.strictEqual(JSON.stringify(WIFE.store.tokens || null), wTok); assert.strictEqual(WIFE.store.loginId, 'w1'); });
-  check('26d a 1.7 device reads with its VIN (data.vin), not its id', () => assert.strictEqual(WIFE.d._vin(), 'VIN1'));
+  const ok26 = await r26.login({ username: 'user1@example.com', password: 'pw1' });
+  check('26c Repair of one person\'s device never touches the other person\'s device of the same car', () => { assert.strictEqual(ok26, true); assert.strictEqual(JSON.stringify(OTHER.store.tokens || null), wTok); assert.strictEqual(OTHER.store.loginId, 'w1'); });
+  check('26d a 1.7 device reads with its VIN (data.vin), not its id', () => assert.strictEqual(OTHER.d._vin(), 'VIN1'));
   const r26b = {}; await driver.onRepair({ setHandler: (n, fn) => { r26b[n] = fn; } }, OLD.d); let e26e = null;
-  try { await r26b.login({ username: 'wife@example.com', password: 'pw1' }); } catch (x) { e26e = x; }
-  check('26e Repair to an e-mail that already has this car is refused (review: no duplicate)', () => { assert.strictEqual(e26e && e26e.message, EN.pair.dup_car); assert.strictEqual(OLD.settings.username, 'rene@example.com'); });
-  const OLD2 = await makeDevice(homey, driver, { data: { id: 'VIN2' }, settings: { username: 'rene@example.com', vin: 'VIN2' } }); driver.getDevices = () => [OLD.d, OLD2.d];
+  try { await r26b.login({ username: 'user2@example.com', password: 'pw1' }); } catch (x) { e26e = x; }
+  check('26e Repair to an e-mail that already has this car is refused (review: no duplicate)', () => { assert.strictEqual(e26e && e26e.message, EN.pair.dup_car); assert.strictEqual(OLD.settings.username, 'user1@example.com'); });
+  const OLD2 = await makeDevice(homey, driver, { data: { id: 'VIN2' }, settings: { username: 'user1@example.com', vin: 'VIN2' } }); driver.getDevices = () => [OLD.d, OLD2.d];
   const p26f = {}; await driver.onPair({ setHandler: (n, fn) => { p26f[n] = fn; } }); const pw26 = cloud.pwSends; let e26f = null;
-  try { await p26f.login({ username: 'rene@example.com', password: 'pw1' }); } catch (x) { e26f = x; }
+  try { await p26f.login({ username: 'user1@example.com', password: 'pw1' }); } catch (x) { e26f = x; }
   check('26f every car already added: clear message, only the one check login sent', () => { assert.strictEqual(e26f && e26f.message, EN.pair.all_added); assert.strictEqual(cloud.pwSends - pw26, 1); });
   ALL.splice(ALL.indexOf(OLD2.d), 1);
   driver.getDevices = all26;
@@ -1233,7 +1235,7 @@ async function makeDevice(homey, driver, paired) {
     });
   }
 
-  // 30 v1.9.0: Homey timeline notices (Rene decision A: no app setting, Homey's own per-app switch)
+  // 30 v1.9.0: Homey timeline notices (owner decision A: no app setting, Homey's own per-app switch)
   check('30a login refusal (section 6) gave a timeline notice with the car name', () => {
     assert.ok(homey.notes.some((n) => n.excerpt === 'Car: ' + EN.warn.login)); });
   const TL = await makeDevice(homey, driver, list[0]); TL.store.tlNote = null;
@@ -1271,6 +1273,36 @@ async function makeDevice(homey, driver, paired) {
   check('30m "Reading keeps failing" fires once per failing period', () => assert.strictEqual(homey.fired.read_failing.length - t30f, 1));
   await TL.d._failing(false, null); await TL.d._failing(false, null);
   check('30n "Reading works again" fires once, only after keeps failing', () => { assert.strictEqual(homey.fired.read_ok_again.length - t30o, 1); assert.strictEqual(TL.store.readFailing, false); });
+
+  // 31 - v1.9.1 review fixes: one header set, codes -> words, error texts, stop flag, locale coverage
+  const h31 = [];                                                // headers of every request of one client
+  const c31 = createToyota({ username: 'user@example.com', password: 'pw1', vin: 'VIN1', request: (o) => { h31.push({ m: o.method, u: o.url, h: o.headers || {} }); return request(o); } });
+  await c31.readElectric();                                      // full login + reads
+  try { await c31.preheat('stop'); } catch (x) { /* answer of the fake does not matter here */ }
+  const api31 = h31.filter((x) => x.u.includes('toyotaconnectedeurope'));  // data + command host only
+  check('31a every data GET and command POST carries the same app headers (x-osname, channel, brand, region)', () => {
+    assert.ok(api31.some((x) => x.m === 'GET') && api31.some((x) => x.m === 'POST'));
+    api31.forEach((x) => { assert.strictEqual(x.h['x-osname'], 'Android'); assert.strictEqual(x.h['x-channel'], 'ONEAPP'); assert.strictEqual(x.h['x-brand'], 'T'); assert.strictEqual(x.h['x-region'], 'EU'); assert.strictEqual(x.h['user-agent'], 'okhttp/4.10.0'); }); });
+  const lib31 = fs.readFileSync(path.join(__dirname, '..', 'lib', 'toyota.js'), 'utf8');
+  check('31b the header set and the refresh grant are each written once in lib', () => { assert.strictEqual((lib31.match(/'x-osname'/g) || []).length, 1); assert.strictEqual((lib31.match(/grant_type: 'refresh_token'/g) || []).length, 1); });
+  const lang31 = TL.settings.language;
+  TL.settings.language = 'et';
+  check('31c door / heater codes become Estonian words', () => assert.strictEqual(TL.d._parts(['driver_door', 'tailgate', 'driver_seat']), 'juhi uks, tagaluuk, juhi iste'));
+  check('31d charging time text in Estonian', () => assert.ok(TL.d._chargeText({ chargingStatus: 'charging', remainingMin: 80 }).endsWith('täislaadimiseni 1 h 20 min')));
+  TL.settings.language = 'en';
+  check('31e English words; an unknown code shows itself', () => assert.strictEqual(TL.d._parts(['rear_left_window', 'new_part']), 'rear left window, new part'));
+  check('31f error texts from the locale, Toyota reason kept', () => {
+    assert.strictEqual(TL.d._errText({ code: 'refused', detail: 'code 123' }), EN.err.refused.replace('__detail__', 'code 123'));
+    assert.strictEqual(TL.d._errText({ code: 'unauth' }), EN.err.skip);
+    assert.strictEqual(TL.d._errText({ code: 'weird', status: 500 }), EN.err.other.replace('__detail__', 'HTTP 500'));
+    assert.strictEqual(TL.d._errText({ code: 'data', message: 'Toyota: no car on this account' }), EN.err.data.replace('__detail__', 'no car on this account')); });
+  TL.settings.language = lang31;
+  const busy31 = TL.d.busy; TL.d.busy = true; TL.d.stopped = true; const t31 = Date.now(); let e31 = null;
+  try { await TL.d._takeBusy(); } catch (x) { e31 = x; }
+  check('31g app stopping: a waiting command ends at once (no 20 s wait)', () => { assert.ok(e31); assert.ok(Date.now() - t31 < 1000); });
+  TL.d.busy = busy31; TL.d.stopped = false;
+  const flat31 = (o, p) => Object.keys(o).flatMap((k) => (o[k] && typeof o[k] === 'object' ? flat31(o[k], p + k + '.') : [p + k]));
+  check('31h every English text has an Estonian text', () => { const et = new Set(flat31(ET, '')); flat31(EN, '').forEach((k) => assert.ok(et.has(k), k)); });
 
   console.log('passed', passed, 'failed', failed);
   process.exit(failed ? 1 : 0);

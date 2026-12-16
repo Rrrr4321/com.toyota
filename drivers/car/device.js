@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - drivers/car/device.js - one car, read + car commands - v1.9.0 - 2026-12-16 18:40
+// Toyota (com.toyota) - drivers/car/device.js - one car, read + car commands - v1.9.1 - 2026-12-16 21:30
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: one Toyota (by VIN) through the MyToyota Europe cloud (lib/toyota.js; reads never wake the car - only commands, and v1.7.0 fresh_data when the user allows it).
@@ -13,7 +13,7 @@
 //   small cached read of the doors only (lib readDoors: no wake, never a password login). Skipped while a login is
 //   blocked, during a 12 h wait or back-off, while a read runs, and for a car without door status. Toyota answering
 //   "too many requests" = lock check slowed to every 60 min + device warning, back to normal after 60 min.
-// - v1.2 pre-heat: flow actions "Start pre-heat" / "Stop pre-heat" (lib preheat = the ONLY call that wakes the car).
+// - v1.2 pre-heat: flow actions "Start pre-heat" / "Stop pre-heat" (lib preheat - wakes the car; v1.3 / v1.7.0 added the other wake paths).
 //   Guards (12 V battery + account): start at most once per 10 min and "Pre-heat starts per day" (setting, default 4);
 //   no start below "Lowest battery for pre-heat" (setting, default 20 %) unless charging; stop at most once per 30 s;
 //   never while a login is blocked or during a 12 h wait. The fast check now also reads the pre-heat state, so the
@@ -24,7 +24,7 @@
 //   allows it (all OFF by default). Limits are device settings: commands per day, minutes between commands, lowest
 //   battery, how long to wait for the car's confirmation. "Securing" commands (lock, tailgate lock, hazard / headlights
 //   off, engine stop, windows close) are always allowed past those limits, within their own settings (per day,
-//   seconds apart). Rene 30 Nov "no fixed delays": every wait / limit of the commands is a device setting.
+//   seconds apart). Owner 30 Nov "no fixed delays": every wait / limit of the commands is a device setting.
 //   Toyota has no command-status call, so the app reads the car's next cached report: lock / unlock = the lock state,
 //   charge now = charging. A command the car does not report (horn, lights ...) ends as "accepted". Every command
 //   fires the trigger "A car command finished" (command, ok, result); the action card fails with the reason.
@@ -71,7 +71,8 @@
 //   v1.3: preheat_gap_min, cmd_daily_max, cmd_gap_min, cmd_min_battery, cmd_confirm_s, allow_open, allow_engine,
 //   allow_charge, light_off_min, light_off_retry_min, secure_daily, secure_gap_s, cmd_poll_s, cmd_busy_wait_s,
 //   preheat_stop_window_min.
-// - Device data: { id: VIN }. Device store (internal): pairTokens (from pairing, used once), tokens, tokensKey,
+// - Device data: { id, vin } - v1.7.0: id = VIN + account code + random part, the VIN in data.vin (older devices:
+//   id = VIN, no data.vin). Device store (internal): pairTokens (from pairing, used once), tokens, tokensKey,
 //   salt, block, deniedUntil, fails, triedAt, last, good, day; v1.1.1: quickAt, slowUntil, slowWarned, noDoors;
 //   v1.2: phDay { day, starts }, phStopDay { day, stops }, phStartAt, phStopAt (pre-heat guards);
 //   v1.3: cmdDay { day, n }, cmdAt, secDay { day, n }, secAt (command + pre-heat stop guards), autoOff { offKey: atMs },
@@ -93,103 +94,29 @@
 // ------------------------------------------------------------------------
 // Version Review:
 // - v1.0.0 (29 Nov 2026 02:00, job "Toyota app for the Homey App Store"): first store version. Read logic,
-//   lock-out safety, km today and home distance ported from the private courier app's app.js v1.0.0 (28 Nov 2026,
+//   lock-out safety, km today and home distance ported from an earlier private script's app.js v1.0.0 (28 Nov 2026,
 //   reviewed by a second agent that day); state moved from app settings to the device store, flow trigger moved
 //   to the device, values also shown as capabilities, read interval and home radius as settings.
 //   Review (second agent, same day): "Read the car now" no longer lifts a login block, lifts the 12 h wait once per
 //   wait and reads at most once per 5 min (a Flow may run it often); a refused login blocks the other cars with the
 //   same login; first reads spread over 60 s; no read while new settings are saved and a failure of a read with the
 //   old login is ignored; back-off never reads more often than the interval; login key computed before "busy".
-//   Same day (Rene: replace the courier app on its Homey): "Last read" as "✓ HH:MM" / "⚠️ HH:MM reason" and the en dash
-//   in the charging text, exactly as the courier app, so the flow it feeds shows the same texts.
-// - v1.1.0 (29 Nov 2026 15:00, job "Toyota app 1.1", Rene V1): + capabilities toyota_locked / toyota_open and
+//   Same day (owner: replace the earlier script on its Homey): "Last read" as "✓ HH:MM" / "⚠️ HH:MM reason" and the en dash
+//   in the charging text, exactly as the earlier script, so the flow it feeds shows the same texts.
+// - v1.1.0 (29 Nov 2026 15:00, job "Toyota app 1.1", owner V1): + capabilities toyota_locked / toyota_open and
 //   trigger tokens locked / lock_known / open (lock_known false = the car sent no lock state: a flow must not read
 //   locked=false as "unlocked"). Devices paired with 1.0.x get the two capabilities added in onInit.
-// - v1.1.1 (29 Nov 2026 16:45, job "Toyota app 1.1", Rene L1: "up to 15 min late is unacceptable"): fast lock check
+// - v1.1.1 (29 Nov 2026 16:45, job "Toyota app 1.1", owner L1: "up to 15 min late is unacceptable"): fast lock check
 //   (_maybeQuick / quickRead) every lock_interval minutes; only Locked / Open change, no "Car data was read" trigger
 //   (the capability cards "The car was locked / unlocked" and "Open doors / windows changed" fire by themselves).
-// - v1.2.0 (29 Nov 2026 17:15, job "Toyota app 1.2", Rene: pre-heat was decided, a forum user asked for it):
+// - v1.2.0 (29 Nov 2026 17:15, job "Toyota app 1.2", owner: pre-heat was decided, a forum user asked for it):
 //   preheatCommand + guards (PREHEAT), quickRead also takes the pre-heat state (r.climate) and sets the capabilities
 //   through _show (same rules as a full read); a command clears quickAt so the next tick checks within a minute.
 //   Review (second agent, same day): quick check keeps "Last read" (a failed full read stays visible); stop only
 //   while pre-heat runs or within 45 min of a start, max PREHEAT.stopDaily per day; a command waits up to 20 s for a
 //   running read; start needs a good read younger than 2 x the read interval; car without door status still gets
 //   the 1-minute pre-heat check.
-// - v1.4.0 (30 Nov 2026 21:00, Rene OK via POC after Vahur's tile wish: battery % stays the tile, charging + low battery
-//   shown the Homey way): + Homey's own EV capability ev_charging_state (Homey >= 12.4.5) from the car's charging word
-//   ("none" / unknown = empty: Toyota says "none" also while plugged in and paused); + alarm_battery on below the
-//   setting low_battery_pct (default 10 %, 0 = off, off again 2 % above); + setting language (auto / en / et) for the
-//   app's own texts (warnings, Flow results) - auto = Homey's language when the app has it, else English.
-//   1 Dec 2026 (Rene, unfrozen via POC: "automated user test, cuts the interactive test sessions"): command record
-//   (_recNew / _recEnd / getCommandLog, store cmdLog, capability toyota_last_command, app API GET /commands): per
-//   command source, pressed / sent / answered / confirmed (or "not confirmed" after cmd_confirm_s), Toyota's answer +
-//   code, seconds per step; last 50 kept. The app has no tile buttons: sources are Flow and the lights auto-off.
-//   Second-agent review 1 Dec: "not connected" / "plugged out" = plugged_out (was read as plugged in); _show skips an
-//   unchanged value; a changed low-battery setting applies without hysteresis; language hint: Homey has no Estonian,
-//   so Estonian is chosen by hand. Kept: alarm on BELOW the setting (as its label says); a language change shows in
-//   texts from the next read on. Second review (record): 429 / login problem shown as "failed" (rec.error), the
-//   not-confirmed seconds count from sending, records saved one at a time per car (no lost record).
-// - v1.4.5 (3 Dec 2026 18:30, Rene via POC: hybrid tester's app had fuel + warnings, ours not): FUEL_CAPS added on
-//   the first read with a fuel level (_fuelCaps, store fuelCar); _carStats keeps fuelPct / fuelRangeKm / warnCount
-//   (unknown = last known); _show sets them; read() fires fuel_below with the previous and new level (_fuelBelow).
-//   Second-agent review same day: no important findings; plug-in hybrid range on fuel taken from the electric status
-//   (lib), + card "The range on fuel changed". Kept: no re-arm margin on "dropped below" (fuel only rises at a refill).
-// - v1.5.0 (14 Dec 2026 13:00, Rene: Athom reviewer's tip "store tokens, not the password"): _loginKey uses loginId
-//   instead of the password; _hasLogin replaces the "e-mail + password typed" checks; _moveToTokens / _dropPassword
-//   move older devices over; read: code 'relogin' = block + warning, tokens saved only for the current login
-//   generation (a Repair during a read wins); relogged for Repair; _logRefreshExp.
-//   Second-agent review same day: _pw (never a password once a loginId exists, even if emptying failed); relogged sets
-//   settingsChanging and saves the loginId before the e-mail; blockWhy picks "needs a new login" vs "refused". Kept: an
-//   older device without usable tokens keeps its hidden password until a good read or Repair (as 1.4.6, no new risk).
-// - v1.6.0 (14 Dec 2026 15:00, Rene "do all" after the forum study of the VW / VW Group / Skoda apps): dataAgeMin,
-//   setReadInterval, share_position (lat / lon in the last good read only when on), tags data_age_min / latitude /
-//   longitude, diagnostics().
-// - v1.6.1 (14 Dec 2026 15:25, live check on HP23): diagnostics() no longer holds the car name (it held plate + full VIN).
-// - v1.7.0 (14 Dec 2026 15:30, Rene "fix it anyway, the user is aware and chooses"; all three OFF by default):
-//   command fresh_data (setting allow_wake: asks the car for a new report = WAKES THE CAR, same daily / gap / battery
-//   limits as the other commands, then one read 30 s later); charging speed estimate (_chargeRate: %/h from two of
-//   the car's own reports while charging, kW when the setting battery_kwh is set; Toyota sends no power value);
-//   trips (setting trips: one cached /v1/trips read only after the odometer went up, trigger trip_ended);
-//   _vin (data.vin) for devices of one car on two accounts.
-//   Second-agent review same day: fresh_data has its own 15-min gap and 6/day cap (a Flow loop with gap 0); the read
-//   after it keeps the login guards (_freshRead, one retry when busy); charging speed from whole-% step to step, kW
-//   from the current battery size; trips: tries counted also when the call fails, first run marks now, tripLast saved
-//   after the triggers, a missing time never throws, a 429 only logs; _blockSameLogin compares e-mails in any case.
-// - v1.7.1 (14 Dec 2026 15:40, live test on Vahur's car + second review): a half-filled report (no battery % / range,
-//   seen after fresh_data) keeps the last known values instead of failing the read; _chargeRate keeps its estimate
-//   and base when % or time is unknown; fresh_data limits count per CAR (all devices with this VIN); no fresh read
-//   on a deleted device; switching trips on again starts fresh (no old trips replayed); charging-speed base may be
-//   as old as two read intervals; diagnostics show allowWake / trips and the fresh-data count.
-// - v1.8.0 (14 Dec 2026 19:40, Rene "each car shows its own picture"): _picture() shows the car's own Toyota picture (link from
-//   the car list, no extra call) in the dashboard widget: store picUrl; same link again = no work; diagnostics show
-//   picture yes / no. (Device-page Artwork, as the Skoda app, was tried on HP23 and is not shown for a car: dropped.)
-// - v1.9.0 (16 Dec 2026 18:40, Rene decision A "use Homey's own switch"): Homey timeline notices (_note) for 5 events:
-//   login refused / new login needed / data refused, reading keeps failing (slow mode), no new car data for 24 h,
-//   a command from a Flow or the automatic lights-off refused or failed, a daily command limit reached. No app
-//   setting: the owner turns them off per app in Homey's Timeline settings. Quiet: a state notice once until it
-//   clears (good read / fresh data), a limit once per command per day, at most TIMELINE.dayMax per car per day.
-//   Same day 20:10 (after the Toyota cloud outage, Rene's go via Vahur supervisor v8): triggers "Reading keeps
-//   failing" (once when reading stops: 3 failures in a row, login refused / needed, data refused) and "Reading works
-//   again" (_failing, store readFailing).
-// - v1.4.3 (2 Dec 2026 16:30, Rene via POC: App Store review): comments added to every bare line, no code change.
-// - v1.4.2 (1 Dec 2026 16:40, Vahur's button test 16:14 via POC): hazard_off refused by Toyota (HTTP 400
-//   CTP-REMOTE-40006, same for bZ4X users of the HA Toyota integration, pytoyoda/ha_toyota issue 471); the car turned
-//   the hazard lights off itself within ~85 s. COMMANDS.hazard_off.none = refused locally (never sent), button
-//   toyota_btn_hazard_off removed from old devices (RETIRED_CAPS), AUTO_OFF pair hazard_on dropped, a pending
-//   hazard_off from 1.4.1 is ignored. Lock confirmed only at 10.9 s although the car reported at +4 s: _confirm now
-//   checks at CMD.earlyMs (+4 s, +7 s) before the normal poll step. Second-agent review same day: no serious
-//   findings; early checks already past (Toyota answered late) are skipped, not run back to back.
-// - v1.4.1 (1 Dec 2026 10:30, Rene via POC): device-page buttons (BUTTONS, _button), record source "button", setting
-//   button_preheat_temp; the tile is not pressable (no quick action). A press waits at most BTN.waitMs for Toyota's
-//   answer (the car's confirmation can take 2 min; its result then shows in "Last command"). Second-agent review
-//   same day: a press waits at most BTN.busyS for a running read (so limit refusals still show on the press), a
-//   false value does nothing, the wait timer is cleared.
-// - v1.3.2 (30 Nov 2026 19:15, Vahur: the warning showed every time he opened the app - one warning is enough): a
-//   failed lights-off warning is shown once and is dropped at the next good car read at least 1 minute later (was:
-//   stays until an off command works). The "A car command finished" trigger (ok = no) still reports the failure.
-// - v1.3.1 (30 Nov 2026 15:55, live test on Vahur's bZ4X): confirmation wait default 120 s (was 60 s; the unlock reached
-//   the cloud after 82 s, the lock after 21 s).
-// - v1.3.0 (30 Nov 2026 13:30, job "Toyota car commands", Rene: all possible write functions, limits as user settings
+// - v1.3.0 (30 Nov 2026 13:30, job "Toyota car commands", owner: all possible write functions, limits as user settings
 //   with safe advice, hybrids too, C1 charging): carCommand + COMMANDS / SECURE / CMD; pre-heat start gap is a setting
 //   (preheat_gap_min, default 10 = as before); pre-heat stop uses the securing settings (secure_gap_s 20 s, was 30 s;
 //   secure_daily 20, was 10); quickRead's update moved into _applyQuick (also used by the
@@ -200,10 +127,88 @@
 //   answer; S4 pre-heat on a hybrid not refused for "0 %"; S5 trigger token battery_known; S6 no lock confirmation for
 //   a car without a lock state; S7 429 while confirming slows down; S8 a wrong charge time is refused before it
 //   counts; pre-heat stop shares the lock / off counters; confirmation stops on token problems and never waits past
-//   the setting. POC (Rene "no fixed delays"): cmd_busy_wait_s and preheat_stop_window_min are settings.
+//   the setting. Owner "no fixed delays": cmd_busy_wait_s and preheat_stop_window_min are settings.
+// - v1.3.1 (30 Nov 2026 15:55, live test on a tester's bZ4X): confirmation wait default 120 s (was 60 s; the unlock reached
+//   the cloud after 82 s, the lock after 21 s).
+// - v1.3.2 (30 Nov 2026 19:15, tester: the warning showed every time they opened the app - one warning is enough): a
+//   failed lights-off warning is shown once and is dropped at the next good car read at least 1 minute later (was:
+//   stays until an off command works). The "A car command finished" trigger (ok = no) still reports the failure.
+// - v1.4.0 (30 Nov 2026 21:00, owner's OK after a tester's tile wish: battery % stays the tile, charging + low battery
+//   shown the Homey way): + Homey's own EV capability ev_charging_state (Homey >= 12.4.5) from the car's charging word
+//   ("none" / unknown = empty: Toyota says "none" also while plugged in and paused); + alarm_battery on below the
+//   setting low_battery_pct (default 10 %, 0 = off, off again 2 % above); + setting language (auto / en / et) for the
+//   app's own texts (warnings, Flow results) - auto = Homey's language when the app has it, else English.
+//   1 Dec 2026 (owner, unfrozen: "automated user test, cuts the interactive test sessions"): command record
+//   (_recNew / _recEnd / getCommandLog, store cmdLog, capability toyota_last_command, app API GET /commands): per
+//   command source, pressed / sent / answered / confirmed (or "not confirmed" after cmd_confirm_s), Toyota's answer +
+//   code, seconds per step; last 50 kept. The app has no tile buttons: sources are Flow and the lights auto-off.
+//   Second-agent review 1 Dec: "not connected" / "plugged out" = plugged_out (was read as plugged in); _show skips an
+//   unchanged value; a changed low-battery setting applies without hysteresis; language hint: Homey has no Estonian,
+//   so Estonian is chosen by hand. Kept: alarm on BELOW the setting (as its label says); a language change shows in
+//   texts from the next read on. Second review (record): 429 / login problem shown as "failed" (rec.error), the
+//   not-confirmed seconds count from sending, records saved one at a time per car (no lost record).
+// - v1.4.1 (1 Dec 2026 10:30, owner): device-page buttons (BUTTONS, _button), record source "button", setting
+//   button_preheat_temp; the tile is not pressable (no quick action). A press waits at most BTN.waitMs for Toyota's
+//   answer (the car's confirmation can take 2 min; its result then shows in "Last command"). Second-agent review
+//   same day: a press waits at most BTN.busyS for a running read (so limit refusals still show on the press), a
+//   false value does nothing, the wait timer is cleared.
+// - v1.4.2 (1 Dec 2026 16:40, tester's button test 16:14): hazard_off refused by Toyota (HTTP 400
+//   CTP-REMOTE-40006, same for bZ4X users of the HA Toyota integration, pytoyoda/ha_toyota issue 471); the car turned
+//   the hazard lights off itself within ~85 s. COMMANDS.hazard_off.none = refused locally (never sent), button
+//   toyota_btn_hazard_off removed from old devices (RETIRED_CAPS), AUTO_OFF pair hazard_on dropped, a pending
+//   hazard_off from 1.4.1 is ignored. Lock confirmed only at 10.9 s although the car reported at +4 s: _confirm now
+//   checks at CMD.earlyMs (+4 s, +7 s) before the normal poll step. Second-agent review same day: no serious
+//   findings; early checks already past (Toyota answered late) are skipped, not run back to back.
+// - v1.4.3 (2 Dec 2026 16:30, owner: App Store review): comments added to every bare line, no code change.
+// - v1.4.5 (3 Dec 2026 18:30, owner: hybrid tester's app had fuel + warnings, ours not): FUEL_CAPS added on
+//   the first read with a fuel level (_fuelCaps, store fuelCar); _carStats keeps fuelPct / fuelRangeKm / warnCount
+//   (unknown = last known); _show sets them; read() fires fuel_below with the previous and new level (_fuelBelow).
+//   Second-agent review same day: no important findings; plug-in hybrid range on fuel taken from the electric status
+//   (lib), + card "The range on fuel changed". Kept: no re-arm margin on "dropped below" (fuel only rises at a refill).
+// - v1.5.0 (14 Dec 2026 13:00, owner: Athom reviewer's tip "store tokens, not the password"): _loginKey uses loginId
+//   instead of the password; _hasLogin replaces the "e-mail + password typed" checks; _moveToTokens / _dropPassword
+//   move older devices over; read: code 'relogin' = block + warning, tokens saved only for the current login
+//   generation (a Repair during a read wins); relogged for Repair; _logRefreshExp.
+//   Second-agent review same day: _pw (never a password once a loginId exists, even if emptying failed); relogged sets
+//   settingsChanging and saves the loginId before the e-mail; blockWhy picks "needs a new login" vs "refused". Kept: an
+//   older device without usable tokens keeps its hidden password until a good read or Repair (as 1.4.6, no new risk).
+// - v1.6.0 (14 Dec 2026 15:00, owner "do all" after the forum study of the VW / VW Group / Skoda apps): dataAgeMin,
+//   setReadInterval, share_position (lat / lon in the last good read only when on), tags data_age_min / latitude /
+//   longitude, diagnostics().
+// - v1.6.1 (14 Dec 2026 15:25, live check on the test Homey): diagnostics() no longer holds the car name (it held plate + full VIN).
+// - v1.7.0 (14 Dec 2026 15:30, owner "fix it anyway, the user is aware and chooses"; all three OFF by default):
+//   command fresh_data (setting allow_wake: asks the car for a new report = WAKES THE CAR, same daily / gap / battery
+//   limits as the other commands, then one read 30 s later); charging speed estimate (_chargeRate: %/h from two of
+//   the car's own reports while charging, kW when the setting battery_kwh is set; Toyota sends no power value);
+//   trips (setting trips: one cached /v1/trips read only after the odometer went up, trigger trip_ended);
+//   _vin (data.vin) for devices of one car on two accounts.
+//   Second-agent review same day: fresh_data has its own 15-min gap and 6/day cap (a Flow loop with gap 0); the read
+//   after it keeps the login guards (_freshRead, one retry when busy); charging speed from whole-% step to step, kW
+//   from the current battery size; trips: tries counted also when the call fails, first run marks now, tripLast saved
+//   after the triggers, a missing time never throws, a 429 only logs; _blockSameLogin compares e-mails in any case.
+// - v1.7.1 (14 Dec 2026 15:40, live test on a tester's car + second review): a half-filled report (no battery % / range,
+//   seen after fresh_data) keeps the last known values instead of failing the read; _chargeRate keeps its estimate
+//   and base when % or time is unknown; fresh_data limits count per CAR (all devices with this VIN); no fresh read
+//   on a deleted device; switching trips on again starts fresh (no old trips replayed); charging-speed base may be
+//   as old as two read intervals; diagnostics show allowWake / trips and the fresh-data count.
+// - v1.8.0 (14 Dec 2026 19:40, owner "each car shows its own picture"): _picture() shows the car's own Toyota picture (link from
+//   the car list, no extra call) in the dashboard widget: store picUrl; same link again = no work; diagnostics show
+//   picture yes / no. (Device-page Artwork, as the Skoda app, was tried on the test Homey and is not shown for a car: dropped.)
+// - v1.9.0 (16 Dec 2026 18:40, owner decision A "use Homey's own switch"): Homey timeline notices (_note) for 5 events:
+//   login refused / new login needed / data refused, reading keeps failing (slow mode), no new car data for 24 h,
+//   a command from a Flow or the automatic lights-off refused or failed, a daily command limit reached. No app
+//   setting: the owner turns them off per app in Homey's Timeline settings. Quiet: a state notice once until it
+//   clears (good read / fresh data), a limit once per command per day, at most TIMELINE.dayMax per car per day.
+//   Same day 20:10 (after the Toyota cloud outage, owner's go): triggers "Reading keeps
+//   failing" (once when reading stops: 3 failures in a row, login refused / needed, data refused) and "Reading works
+//   again" (_failing, store readFailing).
+// - v1.9.1 (16 Dec 2026 21:30, independent code review): no private names in comments (neutral words: owner, tester, test Homey); _parts() turns lib codes of doors / windows /
+//   heaters into words of the chosen language, the charging text uses read.to_full, _errText() gives Flow card / record
+//   errors in the person's language (locale "err"); ranges, defaults and timings moved to TOYOTA / PREHEAT; stopped flag
+//   (onUninit) ends the waits in _confirm and _takeBusy; setReadInterval checks the kind first; this list sorted.
 // ------------------------------------------------------------------------
 // User Config:
-// TOYOTA - target: this car via the MyToyota Europe cloud (READ ONLY)
+// TOYOTA - target: this car via the MyToyota Europe cloud (reads; commands are in PREHEAT / COMMANDS)
 const TOYOTA = {
   minMinutes: 15,             // never read more often than this (the car reports itself; more often adds nothing)
   firstMs: 15000,             // first read 15 s after the device starts (Homey busy at boot) ...
@@ -216,13 +221,21 @@ const TOYOTA = {
   lockMinDefault: 1,          // v1.1.1: fast lock check every 1 min unless the setting says otherwise (1-15)
   lockSlowMs: 60 * 60000,     // v1.1.1: Toyota said "too many requests" -> lock check at most every 60 min, for 60 min
   tickSlackMs: 5000,          // v1.1.1: a tick a few seconds early still counts as due (timer drift)
+  maxMinutes: 240,            // v1.9.1: longest read interval (setting "interval" range 15-240)
+  lockMin: 1, lockMax: 15,    // v1.9.1: range of setting lock_interval (minutes)
+  homeRadiusDefault: 150,     // v1.9.1: "At home within" (m) when the setting home_radius is empty (setting default 150)
+  settleMs: 3000,             // v1.9.1: read this long after new settings / a Repair (the settings are saved by then)
+  busyPollMs: 500,            // v1.9.1: a command checks every 500 ms whether a running read has ended
+  dayMs: 86400000,            // v1.9.1: one day in ms (trips of yesterday + today)
 };
 // PREHEAT - target: this car's pre-heat commands (each one WAKES THE CAR - 12 V battery), v1.2
 const PREHEAT = {
   startGapMs: 10 * 60000,     // at most one start per 10 min (a Flow may fire often)
   stopGapMs: 30000,           // at most one stop per 30 s
   dailyDefault: 4,            // starts per local day unless the setting says otherwise (1-10)
+  dailyMin: 1, dailyMax: 10,  // v1.9.1: range of setting preheat_daily_max
   minBatteryDefault: 20,      // no start below this battery % unless charging (setting 0-50)
+  minBatteryMin: 0, minBatteryMax: 50, // v1.9.1: range of setting preheat_min_battery
   stopDaily: 10,              // review: at most this many stops per local day (v1.3: setting secure_daily, shared with lock / off)
   stopAfterStartMs: 45 * 60000, // review: a stop is allowed this long after our own start (v1.3: setting preheat_stop_window_min)
   busyWaitMs: 20000,          // review: a command waits this long for a running read (v1.3: setting cmd_busy_wait_s)
@@ -256,7 +269,7 @@ const COMMANDS = {
 };
 // CMD - target: command limits (v1.3); the user's own limits are device settings, these are their defaults / ranges
 const CMD = {
-  dailyDefault: 20, dailyMin: 1, dailyMax: 50,      // commands per local day (setting cmd_daily_max; POC 12 V estimate: a wake costs ~0.03-0.1 Ah)
+  dailyDefault: 20, dailyMin: 1, dailyMax: 50,      // commands per local day (setting cmd_daily_max; tester's 12 V estimate: a wake costs ~0.03-0.1 Ah)
   gapDefault: 1, gapMin: 0, gapMax: 60,             // minutes between commands (setting cmd_gap_min)
   batteryDefault: 20, batteryMin: 0, batteryMax: 50, // lowest drive battery % (setting cmd_min_battery; ignored while charging / unknown)
   confirmDefault: 120, confirmMin: 20, confirmMax: 180, // seconds to wait for the car's report (setting cmd_confirm_s; v1.3.1: 120, was 60 - live unlock took 82 s)
@@ -357,13 +370,13 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
   }
 
   // onUninit / onDeleted - stop the timers
-  async onUninit() { this._stop(); }
+  async onUninit() { this.stopped = true; this._stop(); }        // v1.9.1: stopped = waits in _confirm / _takeBusy end
   async onDeleted() {
     this.deleted = true; this._stop();                           // v1.3: deleted = confirmation / auto-off stop
   }
 
   // _picture - v1.8.0: keep the car's own picture link (url = Toyota's stock picture link) for the dashboard widget.
-  // Live check 14 Dec 19:36 (HP23): Homey showed the picture as Artwork nowhere on a car's device page, so the app
+  // Live check 14 Dec 19:36 (test Homey): Homey showed the picture as Artwork nowhere on a car's device page, so the app
   // only stores the link (no Homey image). Same link again = no work. boot is kept for the call after a restart.
   async _picture(url, boot) {
     if (this.deleted || !url || url === this._get('picUrl', null)) return; // deleted, no link, or no change (E3)
@@ -407,7 +420,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
       this.settingsChanging = false;
       this.settingsTimer = null;                                 // timer has fired
       this.maybeRead('settings');                                // read with the new login
-    }, 3000);                                                    // 3 s after the change (the settings are saved by then)
+    }, TOYOTA.settleMs);                                         // 3 s after the change (the settings are saved by then)
   }
 
   // _get - one store value with a default when it is not set
@@ -511,7 +524,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
     this._logRefreshExp(tokens);                                 // refresh-token end time in the app log
     this.log('Toyota logged in again (Repair)');                 // app log
     if (this.settingsTimer) this.homey.clearTimeout(this.settingsTimer);
-    this.settingsTimer = this.homey.setTimeout(() => { this.settingsTimer = null; this.maybeRead('repair'); }, 3000); // read soon
+    this.settingsTimer = this.homey.setTimeout(() => { this.settingsTimer = null; this.maybeRead('repair'); }, TOYOTA.settleMs); // read soon
   }
 
   // _relogStore - v1.5.0: store part of relogged (tokens of the new login, blocks / waits lifted)
@@ -626,7 +639,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
           chargingStatus: r.chargingStatus, remainingMin: r.remainingMin, carAt: known(r.carAt, pg.carAt), electric: ev }; // v1.7.1: a half-filled report keeps the last known battery / range / time
         Object.assign(out, this._carStats(r, this._get('good', null))); // odometer, km today, home, pre-heat
         Object.assign(out, await this._chargeRate(r, this._get('good', null))); // v1.7.0: charging speed estimate
-        out.readStatus = '✓ ' + this._hhmm(Date.now());          // capability "Last read" (same style as the private courier app)
+        out.readStatus = '✓ ' + this._hhmm(Date.now());          // capability "Last read" (same style as an earlier private script)
         out.extraErrors = r.extraErrors || [];                   // diagnosis (paths + codes only)
         if (r.doorsSupported === true || r.doorsSupported === false) await this._set('noDoors', !r.doorsSupported); // v1.1.1
         const prevGood = this._get('good', null);                // v1.4.5: last good read before this one
@@ -669,7 +682,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
       out = { ok: false, at, error: e.message, code: e.code || null };  // result of this failed try
       const why = this._t('why.' + (['login', 'denied', 'net', 'http', 'data', 'auth', 'relogin'].includes(e.code) ? e.code : 'other')); // short reason
       const good = this._get('good', null);                      // last good read
-      const status = '⚠️ ' + this._hhmm(Date.now()) + ' ' + why;  // "⚠️ HH:MM reason" (same style as the private courier app)
+      const status = '⚠️ ' + this._hhmm(Date.now()) + ' ' + why;  // "⚠️ HH:MM reason" (same style as an earlier private script)
       this.setCapabilityValue('toyota_read_status', status).catch(() => {});
       if (good) this._fire(Object.assign({}, good, { readStatus: status }), false); // last known values stay
       if (this.driver.failTrigger) this.driver.failTrigger.trigger(this, { reason: why }).catch((x) => this.error('trigger', x.message));
@@ -713,11 +726,11 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
   }
 
   // ------------------------------------------------------------------------
-  // _lockMin - v1.1.1: fast lock check interval in minutes from the setting (1-15, default TOYOTA.lockMinDefault)
+  // _lockMin - v1.1.1: fast lock check interval in minutes from the setting (TOYOTA.lockMin-lockMax, default TOYOTA.lockMinDefault)
   // ------------------------------------------------------------------------
   _lockMin() {
     const m = Number(this.getSetting('lock_interval'));          // setting "Lock check every"
-    return Number.isFinite(m) && m >= 1 && m <= 15 ? m : TOYOTA.lockMinDefault;
+    return Number.isFinite(m) && m >= TOYOTA.lockMin && m <= TOYOTA.lockMax ? m : TOYOTA.lockMinDefault;
   }
 
   // ------------------------------------------------------------------------
@@ -785,14 +798,14 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
       if (!good || !r || !(r.doors || r.climate)) return;        // no full read yet or nothing new: keep as it is
       if (r.doors) {                                             // door report present
         if (r.doors.locked === true || r.doors.locked === false) good.locked = r.doors.locked;  // take the lock state only when the car sent one
-        good.openText = (r.doors.open || []).length ? r.doors.open.join(', ') : this._t('read.closed');  // open doors / windows, or "all closed"
+        good.openText = (r.doors.open || []).length ? this._parts(r.doors.open) : this._t('read.closed');  // open doors / windows (v1.9.1: words in the language), or "all closed"
       }
       if (r.climate) {                                           // v1.2: pre-heat state, same rules as _carStats
         good.preheatRunning = !!r.climate.running;
         const num = (v, o) => (v !== null && v !== undefined && Number.isFinite(Number(v)) ? Number(v) : o); // new number or old
         good.cabinC = num(r.climate.cabinC, good.cabinC);
         good.preheatTargetC = num(r.climate.targetC, good.preheatTargetC);  // new target °C or the old one
-        good.heaters = r.climate.running ? (r.climate.heaters || []).join(', ') : '';  // heaters only while pre-heat runs
+        good.heaters = r.climate.running ? this._parts(r.climate.heaters || []) : '';  // heaters only while pre-heat runs (v1.9.1: words in the language)
       }
       await this._set('good', good);                             // save the updated last good values
       await this._show(Object.assign({}, good, { readStatus: this.getCapabilityValue('toyota_read_status') || good.readStatus })); // review: keep "Last read" as it is
@@ -826,8 +839,8 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
     const setS = this._cmdNum('cmd_busy_wait_s', CMD.busyMin, CMD.busyMax, CMD.busyDefault); // setting (seconds)
     const waitS = Number.isFinite(capS) ? Math.min(setS, capS) : setS; // v1.4.1 review: a button press waits less
     const until = Date.now() + waitS * 1000;                     // give up after this
-    while (this.busy && Date.now() < until) await new Promise((res) => this.homey.setTimeout(res, 500));
-    if (this.busy) throw this._local(this._t('read.busy'));      // still busy after the wait: refuse
+    while (this.busy && Date.now() < until && !this.stopped) await new Promise((res) => this.homey.setTimeout(res, TOYOTA.busyPollMs)); // v1.9.1: ends on app stop
+    if (this.busy || this.stopped) throw this._local(this._t('read.busy')); // still busy after the wait (or the app stops): refuse
     this.busy = true;                                            // one token user at a time
   }
 
@@ -888,12 +901,12 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
         if (since >= 0 && since < gapMin * 60000) throw this._local(this._t('ph.gap', { min: gapMin }));
         const d = this._get('phDay', null);                      // { day, starts }
         const starts = d && d.day === today ? Number(d.starts) || 0 : 0; // starts today so far
-        const max = this._phNum('preheat_daily_max', 1, 10, PREHEAT.dailyDefault); // setting
+        const max = this._phNum('preheat_daily_max', PREHEAT.dailyMin, PREHEAT.dailyMax, PREHEAT.dailyDefault); // setting
         if (starts >= max) throw this._limit(this._local(this._t('ph.daily', { max })));
         const g = this._get('good', null);                       // last good read (battery, charging)
         const age = g ? now - Date.parse(g.at) : NaN;            // review: ms since that read
         if (!g || !Number.isFinite(age) || age > 2 * this._intervalMin() * 60000) throw this._local(this._t('ph.stale'));
-        const minPct = this._phNum('preheat_min_battery', 0, 50, PREHEAT.minBatteryDefault); // setting
+        const minPct = this._phNum('preheat_min_battery', PREHEAT.minBatteryMin, PREHEAT.minBatteryMax, PREHEAT.minBatteryDefault); // setting
         const pct = g.batteryPct === null || g.batteryPct === undefined ? NaN : Number(g.batteryPct); // review S4: unknown for a hybrid
         if (Number.isFinite(pct) && pct < minPct && !this._isCharging(g.chargingStatus)) throw this._local(this._t('ph.battery', { pct: Math.round(pct), min: minPct }));
         await this._set('phStartAt', now);                       // counted before sending (a time-out still counts)
@@ -911,7 +924,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
         this._recAnswer(rec, null, e);                           // v1.4: refused / no answer + code
         this.error('Toyota pre-heat ' + (stop ? 'stop' : 'start') + ' failed (' + (e.code || '?') + '):', e.message);
         if (e.code === 'rate') await this._slowDown();           // too many requests: slow the lock checks
-        throw new Error(e.code === 'skip' || e.code === 'unauth' ? this._t('ph.nologin') : e.message);  // token problem = "no login" text, else Toyota's reason
+        throw new Error(this._errText(e));                       // v1.9.1: reason in the person's language (token problem = "no login" text)
       }
       // app log: accepted + request number
       this.log('Toyota pre-heat ' + (stop ? 'stop' : 'start') + ' accepted (request ' + (r.requestNo || '?') + ')');
@@ -1063,7 +1076,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
   // _note - v1.9.0: one Homey timeline notice "<car name>: <text>"; never throws
   // - kind (string): a state; the same kind again gives no notice until _noteClear (or, for limit.*, the next day)
   // - kind null: every call may notify (commands); all kinds: at most TIMELINE.dayMax notices per car per local day
-  // - the owner switches them off per app in Homey's own Timeline settings (Rene decision A, no app setting)
+  // - the owner switches them off per app in Homey's own Timeline settings (owner decision A, no app setting)
   // ------------------------------------------------------------------------
   async _note(kind, text) {
     try {                                                        // never throws
@@ -1215,7 +1228,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
         this._recAnswer(rec, null, e);                           // v1.4: refused / no answer + code
         this.error('Toyota command ' + c.value + ' failed (' + (e.code || '?') + '):', e.message);
         if (e.code === 'rate') await this._slowDown();           // too many requests: slow the lock checks
-        const x = new Error(e.code === 'skip' || e.code === 'unauth' ? this._t('ph.nologin') : e.message); // reason
+        const x = new Error(this._errText(e));                   // v1.9.1: reason in the person's language (token problem = "no login" text)
         x.maybeSent = e.code === 'net';                          // no answer: the car may have done it
         throw x;
       }
@@ -1253,7 +1266,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
     const confirmed = (at) => { if (rec) { rec.confirm = 'confirmed'; rec.confirmedMs = Date.now(); rec.carReportAt = at || null; } // v1.4 record
       return this._t('cmd.confirmed', { cmd: label, s: Math.round((Date.now() - sentAt) / 1000) }); };
     const early = (this.cmdEarlyMs || CMD.earlyMs).filter((ms) => ms < stepMs && sentAt + ms > Date.now()); // v1.4.2: early checks (ms after sending) still ahead (review: a slow answer skips them); cmdEarlyMs = desk tests only
-    while (Date.now() < until && !this.deleted) {
+    while (Date.now() < until && !this.deleted && !this.stopped) { // v1.9.1: also ends when the app stops (update / restart)
       const nextMs = early.length ? Math.max(0, sentAt + early.shift() - Date.now()) : stepMs; // v1.4.2: +4 s / +7 s first, then the poll step
       await new Promise((res) => this.homey.setTimeout(res, Math.max(0, Math.min(nextMs, until - Date.now())))); // review nit: never past the wait
       try {
@@ -1386,10 +1399,10 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
 
   // setReadInterval - v1.6.0: actions "Read the car every" / "Check the locks every" -> device setting (range checked)
   async setReadInterval(kind, minutes) {
-    const lim = kind === 'lock_interval' ? [1, 15] : [TOYOTA.minMinutes, 240]; // the setting's own range
+    if (kind !== 'interval' && kind !== 'lock_interval') throw new Error('unknown setting'); // v1.9.1: kind checked first
+    const lim = kind === 'lock_interval' ? [TOYOTA.lockMin, TOYOTA.lockMax] : [TOYOTA.minMinutes, TOYOTA.maxMinutes]; // the setting's own range
     const m = Math.round(Number(minutes));                       // whole minutes
     if (!Number.isFinite(m) || m < lim[0] || m > lim[1]) throw new Error(this._t('set.range', { min: lim[0], max: lim[1] }));
-    if (kind !== 'interval' && kind !== 'lock_interval') throw new Error('unknown setting');
     if (Number(this.getSetting(kind)) === m) return true;        // already set: nothing to write
     await this.setSettings({ [kind]: m });                       // the next tick uses it
     this.log('Toyota ' + kind + ' set to', m, 'min by a Flow');  // app log
@@ -1484,7 +1497,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
       await this._set('tripTries', Math.max(0, left - 1));       // review: one try used now (also when the call fails)
       if (!seen) await this._set('tripLast', new Date().toISOString()); // review: first run marks now, so no call every read
       const toDay = this._day(Date.now());                       // local date today
-      const fromDay = this._day(Date.now() - 86400000);          // and yesterday (a trip over midnight)
+      const fromDay = this._day(Date.now() - TOYOTA.dayMs);          // and yesterday (a trip over midnight)
       const list = await client.readTrips(fromDay, toDay, TRIPS.limit); // newest first
       const ends = (t) => Date.parse(t.endAt || '');             // trip end ms
       const fresh = seen ? list.filter((t) => ends(t) > Date.parse(seen)) : []; // first run: note only
@@ -1624,7 +1637,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
           const a = Math.sin(rad(r.location.lat - hLat) / 2) ** 2
             + Math.cos(rad(hLat)) * Math.cos(rad(r.location.lat)) * Math.sin(rad(r.location.lon - hLon) / 2) ** 2; // haversine
           const m = 2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(a))); // metres
-          const radius = Number(this.getSetting('home_radius')) || 150; // setting "At home within" (m)
+          const radius = Number(this.getSetting('home_radius')) || TOYOTA.homeRadiusDefault; // setting "At home within" (m)
           out.homeKm = Math.round(m / 100) / 10;                 // km, 1 decimal
           out.atHome = m <= radius;
         }
@@ -1639,17 +1652,32 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
         out.preheatRunning = !!r.climate.running;                // pre-heat running yes / no
         out.cabinC = keep(r.climate.cabinC, out.cabinC);         // cabin °C or the old one
         out.preheatTargetC = keep(r.climate.targetC, out.preheatTargetC);  // target °C or the old one
-        out.heaters = r.climate.running ? (r.climate.heaters || []).join(', ') : ''; // off = no heaters
+        out.heaters = r.climate.running ? this._parts(r.climate.heaters || []) : ''; // off = no heaters (v1.9.1: words in the language)
       }
       // v1.1: doors / windows (car's last status report)
       if (r.doors) {
         if (r.doors.locked === true || r.doors.locked === false) out.locked = r.doors.locked;  // take the lock state only when the car sent one
-        out.openText = (r.doors.open || []).length ? r.doors.open.join(', ') : this._t('read.closed'); // names or "all closed"
+        out.openText = (r.doors.open || []).length ? this._parts(r.doors.open) : this._t('read.closed'); // words in the language (v1.9.1) or "all closed"
       }
     } catch (e) {                                                // extra fields failed
       this.error('Toyota extra fields not computed (battery % still OK):', e.message);  // app log: reason
     }
     return out;                                                  // the computed fields
+  }
+
+  // _parts - v1.9.1: lib codes of doors / windows / heaters -> words in the language (locale "part.<code>"), comma list
+  _parts(codes) {
+    return codes.map((c) => { const w = this._t('part.' + c); return w === 'part.' + c ? String(c).replace(/_/g, ' ') : w; }).join(', '); // unknown code = the code itself
+  }
+
+  // _errText - v1.9.1: a lib error -> a short text in the person's language (locale "err.<code>"); detail = Toyota's
+  // own reason / code when the car refused or the server answered an error; an unknown code = the "other" text
+  _errText(e) {
+    const code = e && e.code === 'unauth' ? 'skip' : (e && e.code);  // token old = the same text as no token
+    const known = ['login', 'denied', 'net', 'http', 'data', 'auth', 'relogin', 'skip', 'refused', 'rate'].includes(code); // codes with a text
+    const detail = e && e.detail ? e.detail : (e && e.status ? 'HTTP ' + e.status            // Toyota's reason / status
+      : (e && e.message ? String(e.message).replace(/^Toyota: /, '').slice(0, 120) : '-')); // else the lib's short reason (second check: keep "no car on this account")
+    return this._t('err.' + (known ? code : 'other'), { detail });
   }
 
   // _t - v1.4: one of the app's own texts in the language of setting "language" (auto = Homey's language when the app
@@ -1707,7 +1735,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
     if (!st) return '';
     if (m <= 0 || /^none$/i.test(st)) return st;                 // no minutes or "none": the word alone
     const h = Math.floor(m / 60);                                // whole hours
-    return st + ' – ' + (h ? h + ' h ' : '') + (m % 60) + ' min to full';
+    return st + ' – ' + this._t('read.to_full', { h: h ? h + ' h ' : '', m: m % 60 }); // v1.9.1: words from the locale
   }
 
   // ------------------------------------------------------------------------

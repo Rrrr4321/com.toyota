@@ -8,7 +8,8 @@
   "read": {
     "busy": "A read is already running",
     "none": "none",
-    "closed": "all closed"
+    "closed": "all closed",
+    "to_full": "__h____m__ min to full"
   },
   "why": {
     "login": "login refused",
@@ -109,5 +110,68 @@
   "tl": {
     "stale": "No new data from the car for more than 24 hours. Check in the MyToyota phone app that the car's connected services are active.",
     "cmd": "__cmd__ did not work: __why__"
+  },
+  "part": {
+    "driver_door": "driver door",
+    "passenger_door": "passenger door",
+    "rear_left_door": "rear left door",
+    "rear_right_door": "rear right door",
+    "tailgate": "tailgate",
+    "bonnet": "bonnet",
+    "driver_window": "driver window",
+    "passenger_window": "passenger window",
+    "rear_left_window": "rear left window",
+    "rear_right_window": "rear right window",
+    "steering": "steering wheel",
+    "driver_seat": "driver seat",
+    "passenger_seat": "passenger seat",
+    "rear_left_seat": "rear left seat",
+    "rear_right_seat": "rear right seat",
+    "defroster": "defroster",
+    "rear_window": "rear window"
+  },
+  "err": {
+    "login": "MyToyota refused the login.",
+    "denied": "MyToyota refused the car data.",
+    "net": "The Toyota cloud did not answer.",
+    "http": "The Toyota cloud answered with an error (__detail__).",
+    "data": "The Toyota cloud gave an unexpected answer (__detail__).",
+    "auth": "A login step failed - try again later.",
+    "relogin": "MyToyota needs a new login: choose Repair for this device.",
+    "skip": "No valid login yet - try again after the next read of the car.",
+    "refused": "The car refused the command (__detail__).",
+    "rate": "The Toyota cloud asked the app to slow down - try again later.",
+    "other": "Failed (__detail__)."
+  },
+  "settings": {
+    "title": "Diagnostics",
+    "subtitle": "The state of each car, for support. It holds no e-mail, password, login tokens or position.",
+    "loading": "Loading...",
+    "share": "To share it: tap the text below to select it all, copy it, and paste it in the forum topic or a GitHub issue.",
+    "refresh": "Refresh",
+    "last_read": "Last read",
+    "ok": "OK",
+    "failed": "failed",
+    "at": "at",
+    "reported": "Car last reported",
+    "min_ago": "min ago",
+    "login": "Login",
+    "blocked": "blocked - use Repair",
+    "missing": "missing - use Repair",
+    "valid_until": "valid until",
+    "fails": "Failures in a row",
+    "no_cars": "No cars added yet.",
+    "read_failed": "Could not read: "
+  },
+  "widget": {
+    "choose": "Choose a car",
+    "charging": "charging",
+    "locked": "locked",
+    "unlocked": "unlocked",
+    "open": "open",
+    "preheat": "pre-heat on",
+    "at_home": "at home",
+    "away": "away",
+    "reported": "car reported"
   }
 }

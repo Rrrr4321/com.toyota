@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - drivers/car/driver.js - pairing + Repair + flow cards - v1.9.0 - 2026-12-16 20:10
+// Toyota (com.toyota) - drivers/car/driver.js - pairing + Repair + flow cards - v1.9.1 - 2026-12-16 21:30
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: the "Car" devices of this app (one device per car on a MyToyota Europe account).
@@ -25,33 +25,35 @@
 // ------------------------------------------------------------------------
 // Version Review:
 // - v1.0.0 (29 Nov 2026 02:00, job "Toyota app for the Homey App Store"): first store version.
-// - v1.1.0 (29 Nov 2026 15:00, job "Toyota app 1.1", Rene V1): + condition "The car is locked"; pair intro page
+// - v1.1.0 (29 Nov 2026 15:00, job "Toyota app 1.1", owner V1): + condition "The car is locked"; pair intro page
 //   (drivers/car/pair/intro.html, no code here).
 // - v1.2.0 (29 Nov 2026 17:15, job "Toyota app 1.2"): + actions preheat_start (temperature, minutes) / preheat_stop.
 //   Review (second agent, same day): only the FIRST car of one pairing gets the pairing tokens (two cars sharing one
 //   refresh token could cancel each other's renewal); the others log in at their first read.
-// - v1.2.1 (29 Nov 2026 18:30, Rene D3 "much simpler"): "Start pre-heat" takes only the temperature; how long it runs
+// - v1.2.1 (29 Nov 2026 18:30, owner D3 "much simpler"): "Start pre-heat" takes only the temperature; how long it runs
 //   and which heaters are used = the car's own settings. Timing / weather / at-home logic belongs in the user's Flow.
-// - v1.3.0 (30 Nov 2026 13:30, job "Toyota car commands", Rene: all possible write functions): + car command cards
+// - v1.3.0 (30 Nov 2026 13:30, job "Toyota car commands", owner: all possible write functions): + car command cards
 //   and trigger command_done (cmdTrigger).
-// - v1.4.3 (2 Dec 2026 16:30, Rene via POC: App Store review): comments added to every bare line, no code change.
-// - v1.4.5 (3 Dec 2026 18:30, Rene via POC: hybrid tester's wish list): + fuelBelowTrigger (fuel_below) run listener.
-// - v1.5.0 (14 Dec 2026 13:00, Rene: Athom reviewer's tip "store tokens, not the password"): pairing settings without
+// - v1.4.3 (2 Dec 2026 16:30, owner: App Store review): comments added to every bare line, no code change.
+// - v1.4.5 (3 Dec 2026 18:30, owner: hybrid tester's wish list): + fuelBelowTrigger (fuel_below) run listener.
+// - v1.5.0 (14 Dec 2026 13:00, owner: Athom reviewer's tip "store tokens, not the password"): pairing settings without
 //   the password, every car its own pairing tokens (_ownTokens); onRepair (device.relogged). Pattern as other Homey
 //   car apps (MySkoda, Volvo, the other MyToyota app): tokens only, Repair to log in again.
 //   Second-agent review same day: after a failed extra login no further password is sent (pairing + Repair); pairing
 //   works the extra logins out once per session (a second list_devices call sends nothing).
-// - v1.9.0 (16 Dec 2026 20:10, after the 16 Dec Toyota cloud outage, Rene's go via Vahur supervisor v8): triggers
-//   read_failing ("Reading keeps failing", once when reading stops) and read_ok_again ("Reading works again").
-// - v1.6.0 (14 Dec 2026 15:00, Rene "do all" after the forum study): data_older, set_interval, set_lock_interval.
+// - v1.6.0 (14 Dec 2026 15:00, owner "do all" after the forum study): data_older, set_interval, set_lock_interval.
+// - v1.7.0 (14 Dec 2026 15:30, owner: one car on two accounts "better now"; opt-in wake / trips): device id = VIN + a
+//   10-hex code of the e-mail (data.vin = VIN); a car the account already has is not offered again (also pre-1.7
+//   ids); Repair hands its login only to devices of the same e-mail. + action fresh_data, trigger trip_ended.
+// - v1.7.0 review same day: cars already added are left out BEFORE the extra logins (no password sent for them; all
+//   added = pair.all_added); a Repair to an e-mail that already has this car is refused (pair.dup_car).
 // - v1.7.1 (14 Dec 2026 15:40, second review): new device ids get 6 random hex after the account code (a car moved to
 //   another account by Repair can be paired with the first account again); the Repair loop skips a sibling whose
 //   car the new account already has (no duplicate, no password sent for it).
-// - v1.7.0 review same day: cars already added are left out BEFORE the extra logins (no password sent for them; all
-//   added = pair.all_added); a Repair to an e-mail that already has this car is refused (pair.dup_car).
-// - v1.7.0 (14 Dec 2026 15:30, Rene: one car on two accounts "better now"; opt-in wake / trips): device id = VIN + a
-//   10-hex code of the e-mail (data.vin = VIN); a car the account already has is not offered again (also pre-1.7
-//   ids); Repair hands its login only to devices of the same e-mail. + action fresh_data, trigger trip_ended.
+// - v1.9.0 (16 Dec 2026 20:10, after the 16 Dec Toyota cloud outage, owner's go): triggers
+//   read_failing ("Reading keeps failing", once when reading stops) and read_ok_again ("Reading works again").
+// - v1.9.1 (16 Dec 2026 21:30, independent code review): no private names in comments (neutral words: owner, tester, test Homey); pairing / Repair errors in Homey's language
+//   (_errText, locale "err"); this list sorted.
 // ------------------------------------------------------------------------
 // User Config:
 // (none)
@@ -125,6 +127,15 @@ class ToyotaCarDriver extends Homey.Driver {                    // the car drive
       });
   }
 
+  // _errText - v1.9.1: a lib error -> short text in Homey's language (locale "err.<code>", same keys as the device)
+  _errText(e) {
+    const code = e && e.code === 'unauth' ? 'skip' : (e && e.code);  // token old = the same text as no token
+    const known = ['login', 'denied', 'net', 'http', 'data', 'auth', 'relogin', 'skip', 'refused', 'rate'].includes(code); // codes with a text
+    const detail = e && e.detail ? e.detail : (e && e.status ? 'HTTP ' + e.status            // Toyota's reason / status
+      : (e && e.message ? String(e.message).replace(/^Toyota: /, '').slice(0, 120) : '-')); // else the lib's short reason (second check: keep "no car on this account")
+    return this.homey.__('err.' + (known ? code : 'other'), { detail });
+  }
+
   // ------------------------------------------------------------------------
   // onPair - log in once, then list the cars on the account
   // ------------------------------------------------------------------------
@@ -144,7 +155,7 @@ class ToyotaCarDriver extends Homey.Driver {                    // the car drive
       } catch (e) {
         this.error('Pairing login failed:', e.code, e.message);  // app log (no password)
         if (e.code === 'login') return false;                    // Homey shows "wrong login"; the person retypes
-        throw new Error(e.message);                              // other problems: show the reason
+        throw new Error(this._errText(e));                       // other problems: the reason in Homey's language (v1.9.1)
       }
       if (!cars.length) throw new Error(this.homey.__('pair.no_cars')); // account without cars: say so
       const mine = this.getDevices().filter((d) => mailOf(d) === username.toLowerCase()).map(vinOf); // v1.7.0: cars this account already has
@@ -207,7 +218,7 @@ class ToyotaCarDriver extends Homey.Driver {                    // the car drive
       } catch (e) {
         this.error('Repair login failed:', e.code, e.message);   // app log (no password)
         if (e.code === 'login') return false;                    // Homey shows "wrong login"; the person retypes
-        throw new Error(e.message);                              // other problems: show the reason
+        throw new Error(this._errText(e));                       // other problems: the reason in Homey's language (v1.9.1)
       }
       const vins = cars.map((c) => String(c.vin || '').toUpperCase()); // VINs on this account
       if (!vins.includes(vinOf(device))) throw new Error(this.homey.__('pair.wrong_car')); // car not on it

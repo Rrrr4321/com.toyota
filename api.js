@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - api.js - app web API - v1.6.0 - 2026-12-14 15:00
+// Toyota (com.toyota) - api.js - app web API - v1.9.1 - 2026-12-16 21:30
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: this app (app.js). GET /api/app/com.toyota/commands = the command records of every car (read only,
@@ -11,9 +11,10 @@
 // - GET /diagnostics (v1.6.0): no arguments.
 // ------------------------------------------------------------------------
 // Version Review:
-// - v1.4.0 (1 Dec 2026 10:30, Rene via POC: automated user test): first version, getCommands.
-// - v1.4.3 (2 Dec 2026 16:30, Rene via POC: App Store review): comments added to every bare line, no code change.
-// - v1.6.0 (14 Dec 2026 15:00, Rene "do all" after the forum study): + getDiagnostics.
+// - v1.4.0 (1 Dec 2026 10:30, owner: automated user test): first version, getCommands.
+// - v1.4.3 (2 Dec 2026 16:30, owner: App Store review): comments added to every bare line, no code change.
+// - v1.6.0 (14 Dec 2026 15:00, owner "do all" after the forum study): + getDiagnostics.
+// - v1.9.1 (16 Dec 2026 21:30, independent code review): no private names in comments (neutral words: owner, tester, test Homey).
 // ------------------------------------------------------------------------
 // User Config:
 // (none)

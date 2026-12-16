@@ -8,7 +8,8 @@
   "read": {
     "busy": "Lugemine juba käib",
     "none": "puudub",
-    "closed": "kõik suletud"
+    "closed": "kõik suletud",
+    "to_full": "täislaadimiseni __h____m__ min"
   },
   "why": {
     "login": "sisselogimine keelatud",
@@ -109,5 +110,68 @@
   "tl": {
     "stale": "Autolt pole üle 24 tunni uusi andmeid tulnud. Kontrolli MyToyota rakenduses, et auto ühendatud teenused on aktiivsed.",
     "cmd": "__cmd__ ei õnnestunud: __why__"
+  },
+  "part": {
+    "driver_door": "juhi uks",
+    "passenger_door": "kõrvalistuja uks",
+    "rear_left_door": "vasak tagauks",
+    "rear_right_door": "parem tagauks",
+    "tailgate": "tagaluuk",
+    "bonnet": "kapott",
+    "driver_window": "juhi aken",
+    "passenger_window": "kõrvalistuja aken",
+    "rear_left_window": "vasak tagaaken",
+    "rear_right_window": "parem tagaaken",
+    "steering": "rool",
+    "driver_seat": "juhi iste",
+    "passenger_seat": "kõrvalistuja iste",
+    "rear_left_seat": "vasak tagaiste",
+    "rear_right_seat": "parem tagaiste",
+    "defroster": "esiklaasi soojendus",
+    "rear_window": "tagaklaasi soojendus"
+  },
+  "err": {
+    "login": "MyToyota keeldus sisselogimisest.",
+    "denied": "MyToyota keeldus auto andmetest.",
+    "net": "Toyota pilv ei vastanud.",
+    "http": "Toyota pilv vastas veaga (__detail__).",
+    "data": "Toyota pilv andis ootamatu vastuse (__detail__).",
+    "auth": "Sisselogimise samm ebaõnnestus – proovi hiljem uuesti.",
+    "relogin": "MyToyota vajab uut sisselogimist: vali selle seadme juures Repair.",
+    "skip": "Kehtivat sisselogimist veel pole – proovi uuesti pärast auto järgmist lugemist.",
+    "refused": "Auto keeldus käsust (__detail__).",
+    "rate": "Toyota pilv palus rakendusel aeglasemalt lugeda – proovi hiljem uuesti.",
+    "other": "Ebaõnnestus (__detail__)."
+  },
+  "settings": {
+    "title": "Diagnostika",
+    "subtitle": "Iga auto olek toe jaoks. Selles pole e-posti, parooli, sisselogimise võtmeid ega asukohta.",
+    "loading": "Laadimine...",
+    "share": "Jagamiseks: puuduta allolevat teksti, et see kogu valida, kopeeri see ja kleebi foorumisse või GitHubi teatesse.",
+    "refresh": "Värskenda",
+    "last_read": "Viimane lugemine",
+    "ok": "OK",
+    "failed": "ebaõnnestus",
+    "at": "kell",
+    "reported": "Auto viimane teade",
+    "min_ago": "min tagasi",
+    "login": "Sisselogimine",
+    "blocked": "peatatud – kasuta Repair",
+    "missing": "puudub – kasuta Repair",
+    "valid_until": "kehtib kuni",
+    "fails": "Tõrkeid järjest",
+    "no_cars": "Autosid pole veel lisatud.",
+    "read_failed": "Lugeda ei õnnestunud: "
+  },
+  "widget": {
+    "choose": "Vali auto",
+    "charging": "laeb",
+    "locked": "lukus",
+    "unlocked": "lukust lahti",
+    "open": "avatud",
+    "preheat": "eelsoojendus sees",
+    "at_home": "kodus",
+    "away": "eemal",
+    "reported": "auto teatas"
   }
 }
