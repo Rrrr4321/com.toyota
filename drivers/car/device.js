@@ -210,6 +210,8 @@
 //   false) loses the battery / charging capabilities (EV_CAPS, incl. the "Charge now" button) and is no longer an
 //   electric car in Homey Energy (_evCaps, store noBattery). They come back when a later read says the car is electric.
 //   NEW_CAPS no longer re-adds them at start for such a car. Charging / range Flow cards only show for cars that have them.
+//   Review: removed only after NO_BATT_READS good reads in a row with electric false (removing loses Insights and breaks
+//   Flows); electric null (unknown) changes nothing; a failed add / remove / energy change is tried again at the next read.
 // ------------------------------------------------------------------------
 // User Config:
 // TOYOTA - target: this car via the MyToyota Europe cloud (reads; commands are in PREHEAT / COMMANDS)
@@ -323,6 +325,9 @@ const FUEL_CAPS = { toyota_fuel: 'fuelPct', toyota_fuel_range: 'fuelRangeKm', to
 // EV_CAPS - target: battery / charging capabilities that a car without a drive battery (full hybrid / petrol) never fills
 // (v1.9.2): removed after a good read with electric false, added back when a read says electric again (_evCaps)
 const EV_CAPS = ['measure_battery', 'toyota_range', 'toyota_charging', 'ev_charging_state', 'alarm_battery', 'toyota_charge_info', 'toyota_btn_charge_now'];
+// NO_BATT_READS - target: the EV_CAPS of this car (v1.9.2): good reads in a row that must say "no drive battery" before
+// the capabilities are removed (one odd answer of the Toyota cloud must not remove them)
+const NO_BATT_READS = 3;
 // LOW_BATT - target: capability alarm_battery (setting low_battery_pct; 0 = never on); hystPct = off again only this far above
 const LOW_BATT = { dflt: 10, min: 0, max: 50, hystPct: 2 };
 // TIMELINE - target: Homey timeline notices of this car (v1.9.0): at most dayMax per local day; staleMin = car data
@@ -643,7 +648,8 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
         const r = await client.readElectric();                   // GET car list + electric status (+ 3 cached reads)
         const pg = this._get('good', null) || {};                // v1.7.1: last good read (last known values)
         const known = (v, o) => (v === null || v === undefined ? (o === undefined ? null : o) : v); // v1.7.1: missing = last known
-        const ev = r.electric !== false;                           // v1.3: electric false = hybrid (no battery values at all)
+        // v1.3: electric false = hybrid (no battery values at all); v1.9.2: null (unknown this time) = as the last good read
+        const ev = r.electric === null ? pg.electric !== false : r.electric !== false;
         out = { ok: true, at, batteryPct: ev ? known(r.batteryPct, pg.batteryPct) : r.batteryPct, rangeKm: ev ? known(r.rangeKm, pg.rangeKm) : r.rangeKm,
           chargingStatus: r.chargingStatus, remainingMin: r.remainingMin, carAt: known(r.carAt, pg.carAt), electric: ev }; // v1.7.1: a half-filled report keeps the last known battery / range / time
         Object.assign(out, this._carStats(r, this._get('good', null))); // odometer, km today, home, pre-heat
@@ -1769,7 +1775,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
   }
 
   // ------------------------------------------------------------------------
-  // _evCaps - v1.9.2: a good read with electric false (full hybrid / petrol) removes EV_CAPS and takes the car out of
+  // _evCaps - v1.9.2: NO_BATT_READS good reads in a row with electric false (full hybrid / petrol) remove EV_CAPS and takes the car out of
   // Homey Energy as an electric car; a later read with electric true adds them back (with the "Charge now" button
   // listener). Only on a change (store noBattery), so an electric car never does any work here. Never throws.
   // ------------------------------------------------------------------------
@@ -1777,12 +1783,20 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
     try {                                                        // never throws (a failed add / remove only logs)
       if (!r || (r.electric !== true && r.electric !== false)) return; // electric unknown: leave the device as it is
       const noBattery = r.electric === false;                    // true = full hybrid / petrol
-      if (noBattery === this._get('noBattery', false)) return;   // no change: nothing to do
+      const count = noBattery ? Number(this._get('noBattReads', 0)) + 1 : 0; // reads in a row without a drive battery
+      if (noBattery === this._get('noBattery', false)) {         // no change: nothing to do
+        if (!noBattery && this._get('noBattReads', 0)) await this._set('noBattReads', 0); // electric again: count from 0
+        return;
+      }
+      await this._set('noBattReads', count);                     // remember the count (also over a restart)
+      if (noBattery && count < NO_BATT_READS) return;            // not sure yet: wait for the next good read
+      let done = true;                                           // every step below worked
+      const failed = (what) => (e) => { done = false; this.error(what, e.message); }; // log + try again at the next read
       for (const cap of EV_CAPS) {                               // each battery / charging capability
         if (noBattery && this.hasCapability(cap)) {
-          await this.removeCapability(cap).catch((e) => this.error('removeCapability', cap, e.message));
+          await this.removeCapability(cap).catch(failed('removeCapability ' + cap));
         } else if (!noBattery && !this.hasCapability(cap)) {
-          await this.addCapability(cap).catch((e) => this.error('addCapability', cap, e.message));
+          await this.addCapability(cap).catch(failed('addCapability ' + cap));
           const k = cap.startsWith('toyota_btn_') ? cap.slice('toyota_btn_'.length) : null; // a device-page button again
           if (k && this.hasCapability(cap)) this.registerCapabilityListener(cap, (v) => (v === false ? null : this._button(k)));
         }
@@ -1790,8 +1804,9 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
       if (typeof this.setEnergy === 'function') {                // Homey Energy: electric car only with a drive battery
         const energy = Object.assign({}, (typeof this.getEnergy === 'function' && this.getEnergy()) || {});
         if (noBattery) delete energy.electricCar; else energy.electricCar = true;
-        await this.setEnergy(energy).catch((e) => this.error('setEnergy', e.message));
+        await this.setEnergy(energy).catch(failed('setEnergy'));
       }
+      if (!done) return;                                         // a step failed: noBattery stays as it was, so the next read tries again
       await this._set('noBattery', noBattery);                   // remember (start: NEW_CAPS skips EV_CAPS)
       this.log('Toyota battery / charging capabilities', noBattery ? 'removed (no drive battery)' : 'added (drive battery)');
     } catch (e) {                                                // changing failed

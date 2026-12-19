@@ -51,6 +51,8 @@
 // - v1.9.2 (19 Dec 2026 10:00, PR, hybrid owner - full hybrids): fake car list fuelType for VIN2 (cloud.fuelType2), fake
 //   getEnergy / setEnergy, fake addCapability brings back a removed capability; section 32 battery / charging
 //   capabilities and Homey Energy follow the drive battery, fuelType B / I in lib, charging Flow cards filtered.
+//   Review: removed only after 3 reads in a row, 32j a refused read = unknown, 32k-32n plug-in hybrid with a failed read,
+//   one odd answer, a failed add / energy change tried again.
 // ------------------------------------------------------------------------
 // User Config:
 const HOME = { lat: 52.0, lon: 5.0 };     // fake Homey location (target: fake geolocation)
@@ -1314,6 +1316,8 @@ async function makeDevice(homey, driver, paired) {
   cloud.hybrid2 = true;
   const H32 = await makeDevice(homey, driver, { data: { id: 'VIN2' }, settings: { username: 'p@example.com', password: 'pw1', vin: 'VIN2' } });
   const r32 = await H32.d.read('test');
+  check('32a0 the first read without a drive battery removes nothing yet', () => EV32.forEach((k) => assert.ok(H32.d.hasCapability(k), k)));
+  for (let i = 0; i < 2; i++) { H32.store.triedAt = 0; await H32.d.read('test'); } // reads 2 and 3 in a row
   check('32a full hybrid: read OK, battery / charging capabilities removed, "Charge now" button too', () => { assert.strictEqual(r32.ok, true);
     EV32.forEach((k) => assert.ok(!H32.d.hasCapability(k), k)); assert.strictEqual(H32.store.noBattery, true); });
   check('32b full hybrid: not an electric car in Homey Energy', () => assert.ok(!('electricCar' in H32.d.energy)));
@@ -1337,9 +1341,28 @@ async function makeDevice(homey, driver, paired) {
   cloud.fuelType2 = undefined; cloud.flag2 = true;              // a full hybrid with a stray econnect flag; electric answer refused
   const el32x = cloud.calls.filter((c) => c === 'GET /v1/vehicle/electric/status').length; cloud.elFail2 = true;
   const r32x = await createToyota({ username: 'u', password: 'pw1', vin: 'VIN2', request }).readElectric();
-  check('32j lib: a stray battery flag with a refused electric read stays a hybrid (read OK, electric false)', () => {
-    assert.strictEqual(r32x.electric, false); assert.strictEqual(cloud.calls.filter((c) => c === 'GET /v1/vehicle/electric/status').length, el32x + 1); });
+  check('32j lib: a battery sign with a refused electric read = unknown (read OK, electric null)', () => {
+    assert.strictEqual(r32x.electric, null); assert.strictEqual(cloud.calls.filter((c) => c === 'GET /v1/vehicle/electric/status').length, el32x + 1); });
   cloud.flag2 = false; cloud.elFail2 = false; cloud.hybrid2 = false;
+  // review: plug-in hybrid (evVehicle false, fuelType I): a refused electric read keeps the capabilities and last known values
+  cloud.hybrid2 = true; cloud.fuelType2 = 'I';
+  const P32 = await makeDevice(homey, driver, { data: { id: 'VIN2' }, settings: { username: 'p@example.com', password: 'pw1', vin: 'VIN2' } });
+  await P32.d.read('test'); cloud.elFail2 = true;
+  for (let i = 0; i < 4; i++) { P32.store.triedAt = 0; await P32.d.read('test'); } // four refused electric reads in a row
+  check('32k plug-in hybrid: refused electric reads remove nothing and keep the last known battery', () => {
+    EV32.forEach((k) => assert.ok(!P32.d.removed.includes(k), k)); assert.strictEqual(P32.store.good.batteryPct, 40); assert.ok(!P32.store.noBattery); });
+  cloud.elFail2 = false; cloud.fuelType2 = undefined;         // two odd answers: no battery sign at all
+  for (let i = 0; i < 2; i++) { P32.store.triedAt = 0; await P32.d.read('test'); }
+  cloud.hybrid2 = false; P32.store.triedAt = 0; await P32.d.read('test');
+  check('32l two odd answers, then electric again: nothing removed, count back to 0', () => {
+    EV32.forEach((k) => assert.ok(!P32.d.removed.includes(k), k)); assert.strictEqual(P32.store.noBattReads, 0); });
+  cloud.hybrid2 = true; const energy32 = P32.d.setEnergy; P32.d.setEnergy = async () => { throw new Error('busy'); };
+  for (let i = 0; i < 3; i++) { P32.store.triedAt = 0; await P32.d.read('test'); }
+  const after32 = P32.store.noBattery; P32.d.setEnergy = energy32; P32.store.triedAt = 0; await P32.d.read('test');
+  check('32m a failed energy change is tried again at the next read', () => { assert.ok(!after32); assert.strictEqual(P32.store.noBattery, true); assert.ok(!('electricCar' in P32.d.energy)); });
+  cloud.hybrid2 = false; const add32 = P32.d.addCapability; P32.d.addCapability = async () => { throw new Error('busy'); };
+  P32.store.triedAt = 0; await P32.d.read('test'); P32.d.addCapability = add32; P32.store.triedAt = 0; await P32.d.read('test');
+  check('32n a failed add is tried again at the next read', () => { EV32.forEach((k) => assert.ok(P32.d.hasCapability(k), k)); assert.strictEqual(P32.store.noBattery, false); });
   check('32i manifest: charging and range Flow cards only for cars that have them', () => {
     const f32 = { toyota_charging_true: 'toyota_charging', toyota_charging_false: 'toyota_charging', is_charging: 'toyota_charging',
       charge_now: 'toyota_charging', charge_timer: 'toyota_charging', toyota_range_changed: 'toyota_range' };
