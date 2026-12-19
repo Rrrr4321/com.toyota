@@ -1,4 +1,4 @@
-// Toyota (com.toyota) - drivers/car/device.js - one car, read + car commands - v1.9.1 - 2026-12-16 21:30
+// Toyota (com.toyota) - drivers/car/device.js - one car, read + car commands - v1.9.2 - 2026-12-19 10:00
 // ------------------------------------------------------------------------
 // Key Features:
 // - Target: one Toyota (by VIN) through the MyToyota Europe cloud (lib/toyota.js; reads never wake the car - only commands, and v1.7.0 fresh_data when the user allows it).
@@ -206,6 +206,10 @@
 //   heaters into words of the chosen language, the charging text uses read.to_full, _errText() gives Flow card / record
 //   errors in the person's language (locale "err"); ranges, defaults and timings moved to TOYOTA / PREHEAT; stopped flag
 //   (onUninit) ends the waits in _confirm and _takeBusy; setReadInterval checks the kind first; this list sorted.
+// - v1.9.2 (19 Dec 2026 10:00, PR, hybrid owner - full hybrids): a car without a drive battery (a good read with electric
+//   false) loses the battery / charging capabilities (EV_CAPS, incl. the "Charge now" button) and is no longer an
+//   electric car in Homey Energy (_evCaps, store noBattery). They come back when a later read says the car is electric.
+//   NEW_CAPS no longer re-adds them at start for such a car. Charging / range Flow cards only show for cars that have them.
 // ------------------------------------------------------------------------
 // User Config:
 // TOYOTA - target: this car via the MyToyota Europe cloud (reads; commands are in PREHEAT / COMMANDS)
@@ -316,6 +320,9 @@ const NEW_CAPS = ['toyota_locked', 'toyota_open', 'ev_charging_state', 'alarm_ba
 // FUEL_CAPS - target: capabilities of a car with a fuel tank (v1.4.5) -> the read field that must be present before
 // the capability is added (toyota_fuel: fuel level; the other two: their own value AND a fuel level seen once)
 const FUEL_CAPS = { toyota_fuel: 'fuelPct', toyota_fuel_range: 'fuelRangeKm', toyota_warnings: 'warnCount' };
+// EV_CAPS - target: battery / charging capabilities that a car without a drive battery (full hybrid / petrol) never fills
+// (v1.9.2): removed after a good read with electric false, added back when a read says electric again (_evCaps)
+const EV_CAPS = ['measure_battery', 'toyota_range', 'toyota_charging', 'ev_charging_state', 'alarm_battery', 'toyota_charge_info', 'toyota_btn_charge_now'];
 // LOW_BATT - target: capability alarm_battery (setting low_battery_pct; 0 = never on); hystPct = off again only this far above
 const LOW_BATT = { dflt: 10, min: 0, max: 50, hystPct: 2 };
 // TIMELINE - target: Homey timeline notices of this car (v1.9.0): at most dayMax per local day; staleMin = car data
@@ -339,7 +346,9 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
   // ------------------------------------------------------------------------
   async onInit() {
     this.busy = false;                                           // a read is running
+    const noBattery = this._get('noBattery', false);             // v1.9.2: a car without a drive battery keeps its EV_CAPS removed
     for (const cap of NEW_CAPS) {                                // v1.1: devices paired with 1.0.x
+      if (noBattery && EV_CAPS.includes(cap)) continue;          // v1.9.2: not for a full hybrid / petrol car
       if (!this.hasCapability(cap)) await this.addCapability(cap).catch((e) => this.error('addCapability', cap, e.message));
     }
     for (const cap of RETIRED_CAPS) {                            // v1.4.2: buttons of older versions
@@ -663,6 +672,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
         if (this._get('offWarn', false) && warnAge >= AUTO_OFF.warnKeepMs) await this._set('offWarn', false);
         if (!this._get('offWarn', false)) this.unsetWarning().catch(() => {}); // v1.3: no lights-off warning = clear
         await this._fuelCaps(r);                                 // v1.4.5: add the fuel capabilities when the car reports fuel
+        await this._evCaps(r);                                   // v1.9.2: battery / charging capabilities only for a car with a drive battery
         await this._show(out);                                   // capabilities
         this._fire(out, true);                                   // trigger "Car data was read"
         this._fuelBelow(prevFuel, Number.isFinite(r.fuelPct) ? r.fuelPct : null); // v1.4.5: "The fuel level dropped below"
@@ -1755,6 +1765,37 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
       }
     } catch (e) {                                                // adding failed
       this.error('Toyota fuel capabilities not added:', e.message); // log only; the next read tries again
+    }
+  }
+
+  // ------------------------------------------------------------------------
+  // _evCaps - v1.9.2: a good read with electric false (full hybrid / petrol) removes EV_CAPS and takes the car out of
+  // Homey Energy as an electric car; a later read with electric true adds them back (with the "Charge now" button
+  // listener). Only on a change (store noBattery), so an electric car never does any work here. Never throws.
+  // ------------------------------------------------------------------------
+  async _evCaps(r) {
+    try {                                                        // never throws (a failed add / remove only logs)
+      if (!r || (r.electric !== true && r.electric !== false)) return; // electric unknown: leave the device as it is
+      const noBattery = r.electric === false;                    // true = full hybrid / petrol
+      if (noBattery === this._get('noBattery', false)) return;   // no change: nothing to do
+      for (const cap of EV_CAPS) {                               // each battery / charging capability
+        if (noBattery && this.hasCapability(cap)) {
+          await this.removeCapability(cap).catch((e) => this.error('removeCapability', cap, e.message));
+        } else if (!noBattery && !this.hasCapability(cap)) {
+          await this.addCapability(cap).catch((e) => this.error('addCapability', cap, e.message));
+          const k = cap.startsWith('toyota_btn_') ? cap.slice('toyota_btn_'.length) : null; // a device-page button again
+          if (k && this.hasCapability(cap)) this.registerCapabilityListener(cap, (v) => (v === false ? null : this._button(k)));
+        }
+      }
+      if (typeof this.setEnergy === 'function') {                // Homey Energy: electric car only with a drive battery
+        const energy = Object.assign({}, (typeof this.getEnergy === 'function' && this.getEnergy()) || {});
+        if (noBattery) delete energy.electricCar; else energy.electricCar = true;
+        await this.setEnergy(energy).catch((e) => this.error('setEnergy', e.message));
+      }
+      await this._set('noBattery', noBattery);                   // remember (start: NEW_CAPS skips EV_CAPS)
+      this.log('Toyota battery / charging capabilities', noBattery ? 'removed (no drive battery)' : 'added (drive battery)');
+    } catch (e) {                                                // changing failed
+      this.error('Toyota battery capabilities not changed:', e.message); // log only; the next read tries again
     }
   }
 

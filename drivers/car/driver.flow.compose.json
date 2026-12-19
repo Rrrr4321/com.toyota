@@ -286,6 +286,7 @@
     },
     {
       "id": "toyota_range_changed",
+      "$filter": "capabilities=toyota_range",
       "title": {
         "en": "The range changed"
       },
@@ -336,12 +337,14 @@
     },
     {
       "id": "toyota_charging_true",
+      "$filter": "capabilities=toyota_charging",
       "title": {
         "en": "Charging started"
       }
     },
     {
       "id": "toyota_charging_false",
+      "$filter": "capabilities=toyota_charging",
       "title": {
         "en": "Charging stopped"
       }
@@ -583,6 +586,7 @@
     },
     {
       "id": "is_charging",
+      "$filter": "capabilities=toyota_charging",
       "title": {
         "en": "The car !{{is|is not}} charging"
       }
@@ -800,6 +804,7 @@
     },
     {
       "id": "charge_now",
+      "$filter": "capabilities=toyota_charging",
       "title": {
         "en": "Charge the car now"
       },
@@ -809,6 +814,7 @@
     },
     {
       "id": "charge_timer",
+      "$filter": "capabilities=toyota_charging",
       "title": {
         "en": "Set the car's next charge"
       },

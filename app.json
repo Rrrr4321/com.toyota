@@ -1,7 +1,7 @@
 {
   "_comment": "This file is generated. Please edit .homeycompose/app.json instead.",
   "id": "com.toyota",
-  "version": "1.9.1",
+  "version": "1.9.2",
   "compatibility": ">=12.4.5",
   "sdk": 3,
   "runtime": "nodejs",
@@ -408,7 +408,7 @@
           {
             "type": "device",
             "name": "device",
-            "filter": "driver_id=car"
+            "filter": "driver_id=car&capabilities=toyota_range"
           }
         ]
       },
@@ -476,7 +476,7 @@
           {
             "type": "device",
             "name": "device",
-            "filter": "driver_id=car"
+            "filter": "driver_id=car&capabilities=toyota_charging"
           }
         ]
       },
@@ -489,7 +489,7 @@
           {
             "type": "device",
             "name": "device",
-            "filter": "driver_id=car"
+            "filter": "driver_id=car&capabilities=toyota_charging"
           }
         ]
       },
@@ -808,7 +808,7 @@
           {
             "type": "device",
             "name": "device",
-            "filter": "driver_id=car"
+            "filter": "driver_id=car&capabilities=toyota_charging"
           }
         ]
       },
@@ -1085,7 +1085,7 @@
           {
             "type": "device",
             "name": "device",
-            "filter": "driver_id=car"
+            "filter": "driver_id=car&capabilities=toyota_charging"
           }
         ]
       },
@@ -1104,7 +1104,7 @@
           {
             "type": "device",
             "name": "device",
-            "filter": "driver_id=car"
+            "filter": "driver_id=car&capabilities=toyota_charging"
           },
           {
             "name": "day",

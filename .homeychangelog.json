@@ -1,4 +1,7 @@
 {
+  "1.9.2": {
+    "en": "Full hybrids no longer show empty battery, range and charging values, and only electric cars count as an electric car in Homey Energy. Charging Flow cards only show for cars that can charge."
+  },
   "1.9.1": {
     "en": "Door, window and heater names, error messages, the diagnostics page and the widget now follow your language (English or Estonian). Smaller improvements inside the app."
   },
