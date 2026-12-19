@@ -210,8 +210,8 @@
 //   false) loses the battery / charging capabilities (EV_CAPS, incl. the "Charge now" button) and is no longer an
 //   electric car in Homey Energy (_evCaps, store noBattery). They come back when a later read says the car is electric.
 //   NEW_CAPS no longer re-adds them at start for such a car. Charging / range Flow cards only show for cars that have them.
-//   Review: removed only after NO_BATT_READS good reads in a row with electric false (removing loses Insights and breaks
-//   Flows); electric null (unknown) changes nothing; a failed add / remove / energy change is tried again at the next read.
+//   Review: a sure full hybrid (fullHybrid, fuelType B) loses them at the first good read; any other car only after
+//   NO_BATT_READS good reads in a row with electric false (removing loses Insights and breaks Flows); electric null (unknown) changes nothing; a failed add / remove / energy change is tried again at the next read.
 // ------------------------------------------------------------------------
 // User Config:
 // TOYOTA - target: this car via the MyToyota Europe cloud (reads; commands are in PREHEAT / COMMANDS)
@@ -326,7 +326,8 @@ const FUEL_CAPS = { toyota_fuel: 'fuelPct', toyota_fuel_range: 'fuelRangeKm', to
 // (v1.9.2): removed after a good read with electric false, added back when a read says electric again (_evCaps)
 const EV_CAPS = ['measure_battery', 'toyota_range', 'toyota_charging', 'ev_charging_state', 'alarm_battery', 'toyota_charge_info', 'toyota_btn_charge_now'];
 // NO_BATT_READS - target: the EV_CAPS of this car (v1.9.2): good reads in a row that must say "no drive battery" before
-// the capabilities are removed (one odd answer of the Toyota cloud must not remove them)
+// the capabilities are removed (one odd answer of the Toyota cloud must not remove them). Not used for a car that the
+// car list calls a full hybrid (fullHybrid): that one is sure at the first good read.
 const NO_BATT_READS = 3;
 // LOW_BATT - target: capability alarm_battery (setting low_battery_pct; 0 = never on); hystPct = off again only this far above
 const LOW_BATT = { dflt: 10, min: 0, max: 50, hystPct: 2 };
@@ -1775,7 +1776,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
   }
 
   // ------------------------------------------------------------------------
-  // _evCaps - v1.9.2: NO_BATT_READS good reads in a row with electric false (full hybrid / petrol) remove EV_CAPS and takes the car out of
+  // _evCaps - v1.9.2: electric false (first good read of a sure full hybrid, else NO_BATT_READS in a row) removes EV_CAPS and takes the car out of
   // Homey Energy as an electric car; a later read with electric true adds them back (with the "Charge now" button
   // listener). Only on a change (store noBattery), so an electric car never does any work here. Never throws.
   // ------------------------------------------------------------------------
@@ -1789,7 +1790,7 @@ class ToyotaCarDevice extends Homey.Device {                     // one Toyota c
         return;
       }
       await this._set('noBattReads', count);                     // remember the count (also over a restart)
-      if (noBattery && count < NO_BATT_READS) return;            // not sure yet: wait for the next good read
+      if (noBattery && r.fullHybrid !== true && count < NO_BATT_READS) return; // not sure yet: wait for the next good read
       let done = true;                                           // every step below worked
       const failed = (what) => (e) => { done = false; this.error(what, e.message); }; // log + try again at the next read
       for (const cap of EV_CAPS) {                               // each battery / charging capability

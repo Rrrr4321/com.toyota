@@ -51,7 +51,7 @@
 // - v1.9.2 (19 Dec 2026 10:00, PR, hybrid owner - full hybrids): fake car list fuelType for VIN2 (cloud.fuelType2), fake
 //   getEnergy / setEnergy, fake addCapability brings back a removed capability; section 32 battery / charging
 //   capabilities and Homey Energy follow the drive battery, fuelType B / I in lib, charging Flow cards filtered.
-//   Review: removed only after 3 reads in a row, 32j a refused read = unknown, 32k-32n plug-in hybrid with a failed read,
+//   Review: 32o / 32p full hybrid (fuelType B) at the first read, other cars only after 3 reads in a row, 32j a refused read = unknown, 32k-32n plug-in hybrid with a failed read,
 //   one odd answer, a failed add / energy change tried again.
 // ------------------------------------------------------------------------
 // User Config:
@@ -1344,6 +1344,17 @@ async function makeDevice(homey, driver, paired) {
   check('32j lib: a battery sign with a refused electric read = unknown (read OK, electric null)', () => {
     assert.strictEqual(r32x.electric, null); assert.strictEqual(cloud.calls.filter((c) => c === 'GET /v1/vehicle/electric/status').length, el32x + 1); });
   cloud.flag2 = false; cloud.elFail2 = false; cloud.hybrid2 = false;
+  // review: the car list says full hybrid (fuelType B): sure, so the first good read removes the capabilities
+  cloud.hybrid2 = true; cloud.fuelType2 = 'B';
+  const B32 = await makeDevice(homey, driver, { data: { id: 'VIN2' }, settings: { username: 'p@example.com', password: 'pw1', vin: 'VIN2' } });
+  await B32.d.read('test');
+  check('32o full hybrid (fuelType B): battery / charging capabilities gone at the first good read', () => {
+    EV32.forEach((k) => assert.ok(!B32.d.hasCapability(k), k)); assert.strictEqual(B32.store.noBattery, true); assert.ok(!('electricCar' in B32.d.energy)); });
+  cloud.flag2 = true; cloud.elFail2 = true;                    // fuelType B with a battery sign and a refused electric read = not sure
+  const S32 = await makeDevice(homey, driver, { data: { id: 'VIN2' }, settings: { username: 'p@example.com', password: 'pw1', vin: 'VIN2' } });
+  await S32.d.read('test');
+  check('32p fuelType B with a battery sign: not sure, nothing removed', () => EV32.forEach((k) => assert.ok(S32.d.hasCapability(k), k)));
+  cloud.flag2 = false; cloud.elFail2 = false;
   // review: plug-in hybrid (evVehicle false, fuelType I): a refused electric read keeps the capabilities and last known values
   cloud.hybrid2 = true; cloud.fuelType2 = 'I';
   const P32 = await makeDevice(homey, driver, { data: { id: 'VIN2' }, settings: { username: 'p@example.com', password: 'pw1', vin: 'VIN2' } });
